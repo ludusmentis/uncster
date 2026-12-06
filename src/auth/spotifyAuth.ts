@@ -15,7 +15,10 @@ import { saveTokens, type StoredTokens } from './tokenStore';
 
 const AUTHORIZE_URL = 'https://accounts.spotify.com/authorize';
 const TOKEN_URL = 'https://accounts.spotify.com/api/token';
-const REDIRECT_URI = 'http://127.0.0.1:3000/callback';
+// Redirect URI derives from the origin the app is actually served from, so the
+// same build works in dev (http://127.0.0.1:3000/callback), self-hosted Docker,
+// or any reverse-proxied host — Spotify dashboard just needs each origin added.
+const redirectUri = (): string => `${globalThis.location?.origin ?? ''}/callback`;
 // All scopes the app requests at login. Playback scopes (M005) added alongside
 // the original playlist scope; user-read-email/user-read-private are required
 // by the Web Playback SDK for device registration.
@@ -52,7 +55,7 @@ export async function beginLogin(): Promise<void> {
   const params = new URLSearchParams({
     client_id: CLIENT_ID,
     response_type: 'code',
-    redirect_uri: REDIRECT_URI,
+    redirect_uri: redirectUri(),
     scope: SCOPES.join(' '),
     code_challenge_method: 'S256',
     code_challenge: challenge,
@@ -124,7 +127,7 @@ export async function completeLogin(
   const body = new URLSearchParams({
     grant_type: 'authorization_code',
     code,
-    redirect_uri: REDIRECT_URI,
+    redirect_uri: redirectUri(),
     client_id: CLIENT_ID,
     code_verifier: verifier,
   });
