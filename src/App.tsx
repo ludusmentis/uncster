@@ -36,8 +36,9 @@ export default function App(): JSX.Element {
   const [displayName, setDisplayName] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [profileRetryCount, setProfileRetryCount] = useState(0);
-  // Premium gate (M005 / S02-T4, D014): null = unknown yet (checking or
-  // unauthed), true = product !== 'premium' or SDK account_error backstop.
+  // Premium gate (D014, amended for Spotify's 2026 Web API change): the
+  // profile no longer carries `product`, so it cannot gate — blocked only
+  // once the SDK account_error backstop fires.
   const [premiumBlocked, setPremiumBlocked] = useState(false);
   const [accountError, setAccountError] = useState<string | null>(null);
 
@@ -69,7 +70,10 @@ export default function App(): JSX.Element {
   // Load the signed-in user's display name (GET /v1/me) for the header.
   // A profile failure is non-fatal: the header falls back to the generic
   // signed-in label with a retryable inline error surfaced on Home.
-  // Premium gate (D014): a non-premium `product` blocks the whole app.
+  // Premium gate (D014, amended): GET /v1/me no longer returns `product`,
+  // so the profile only supplies the display name — an authed user always
+  // proceeds to SDK initialization. Premium detection is the SDK
+  // account_error backstop (AccountErrorWatcher below).
   useEffect(() => {
     if (!authed) {
       setDisplayName(null);
@@ -84,10 +88,6 @@ export default function App(): JSX.Element {
       .then((user) => {
         if (cancelled) return;
         setDisplayName(user.display_name ?? user.id);
-        if (user.product !== 'premium') {
-          console.warn('[premium-gate] non-premium product:', user.product);
-          setPremiumBlocked(true);
-        }
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -128,17 +128,17 @@ export default function App(): JSX.Element {
     navigate('/');
   };
 
-  // Premium gate (D014): fully blocking — replaces routes and chrome with
-  // the PremiumGate screen. The SDK account_error backstop (AccountErrorWatcher
-  // inside PlayerProvider below) flips premiumBlocked for raced logins or
-  // mid-session downgrades even after a passed profile check.
+  // Premium gate (D014, amended): fully blocking — replaces routes and
+  // chrome with the PremiumGate screen. The SDK account_error backstop
+  // (AccountErrorWatcher inside PlayerProvider below) is the sole trigger,
+  // covering both first-time non-premium logins and mid-session downgrades.
   const handleAccountError = useCallback((message: string): void => {
     setAccountError(message);
     setPremiumBlocked(true);
   }, []);
 
   if (premiumBlocked) {
-    console.error('[premium-gate] blocking app:', accountError ?? 'non-premium account');
+    console.error('[premium-gate] blocking app:', accountError ?? 'account_error');
     return <PremiumGate onLogout={handleLogout} />;
   }
 

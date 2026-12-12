@@ -2,14 +2,13 @@
  * Premium gate (M005 / S02-T4, D014).
  *
  * Uncster plays audio through Spotify's Web Playback SDK, which only works
- * with Premium accounts. Two gates route here:
+ * with Premium accounts. Since Spotify's 2026 Web API change removed the
+ * `product` field from GET /v1/me, the profile can no longer gate — the
+ * sole source of truth is:
  *
- * 1. Primary: GET /v1/me `product` field (App.tsx) — checked right after
- *    login; anything other than 'premium' (including a missing field)
- *    blocks the whole app.
- * 2. Backstop: the SDK's `account_error` listener (T2 categorises it as
- *    kind 'account') — raced logins or mid-session downgrades land here
- *    even if the profile check passed.
+ * 1. The SDK's `account_error` listener (T2 categorises it as kind
+ *    'account') — non-Premium accounts land here at SDK initialization,
+ *    and mid-session downgrades land here too.
  *
  * The gate is fully blocking: it replaces the app's routes and chrome with
  * a single full-screen message and a Log out button — no further access.
@@ -47,9 +46,10 @@ export function PremiumGate({ onLogout }: { onLogout: () => void }): JSX.Element
 }
 
 /**
- * Backstop watcher (must render inside <PlayerProvider>): bridges the SDK
+ * Gate watcher (must render inside <PlayerProvider>): bridges the SDK
  * player's categorised `account_error` (kind 'account', D014) to App-level
- * state so the gate can take over even after a passed profile check.
+ * state so the gate can take over. Sole Premium trigger since the profile
+ * `product` field was removed from GET /v1/me (2026 Web API change).
  */
 export function AccountErrorWatcher({
   onAccountError,

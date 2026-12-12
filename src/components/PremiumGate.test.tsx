@@ -1,13 +1,13 @@
 /**
  * Component tests for the Premium gate (M005 / S02-T4, D014).
  *
- * Both gates are covered:
+ * Covered (post 2026 Web API change — GET /v1/me no longer has `product`):
  *
- * 1. Product check — App fetches GET /v1/me (mocked) and renders the
- *    blocking PremiumGate screen when `product !== 'premium'`; a premium
- *    account sees the normal app (no gate).
- * 2. account_error backstop — AccountErrorWatcher (inside PlayerProvider)
- *    flips App to the gate when the SDK player categorises an error as
+ * 1. Schema gate — an authed user whose GET /v1/me (mocked) lacks `product`
+ *    proceeds to the normal app; the SDK account_error listener is the sole
+ *    Premium trigger.
+ * 2. account_error gate — AccountErrorWatcher (inside PlayerProvider) flips
+ *    App to the blocking screen when the SDK player categorises an error as
  *    kind 'account', and ignores other error kinds.
  *
  * Also: the gate's Log out button is wired to onLogout, so the blocking
@@ -120,13 +120,18 @@ describe('PremiumGate (blocking screen)', () => {
   });
 });
 
-describe('App product gate (GET /v1/me `product`)', () => {
-  it('blocks the whole app for a non-premium account', async () => {
+describe('App Premium gate (SDK account_error)', () => {
+  it('blocks the whole app when the SDK reports account_error', async () => {
     vi.mocked(fetchCurrentUser).mockResolvedValue({
       id: 'user-1',
       display_name: 'Free Freddie',
-      product: 'free',
     });
+    // Sole Premium trigger (2026 Web API change): the SDK player categorises
+    // a non-premium account as kind 'account'.
+    mockPlayer.state.error = {
+      kind: 'account',
+      message: 'Premium required to use playback.',
+    };
     let tree!: TestRenderer.ReactTestRenderer;
     await act(async () => {
       tree = TestRenderer.create(<App />);
@@ -140,11 +145,11 @@ describe('App product gate (GET /v1/me `product`)', () => {
     expect(json).not.toContain('Your playlists');
   });
 
-  it('shows the normal app for a premium account', async () => {
+  it('proceeds to SDK initialization for a profile lacking `product`', async () => {
+    // 2026 Web API schema: GET /v1/me no longer returns `product`.
     vi.mocked(fetchCurrentUser).mockResolvedValue({
       id: 'user-1',
-      display_name: 'Premium Pat',
-      product: 'premium',
+      display_name: 'Prodless Pam',
     });
     let tree!: TestRenderer.ReactTestRenderer;
     await act(async () => {
@@ -159,8 +164,11 @@ describe('App product gate (GET /v1/me `product`)', () => {
     vi.mocked(fetchCurrentUser).mockResolvedValue({
       id: 'user-1',
       display_name: 'Free Freddie',
-      product: 'free',
     });
+    mockPlayer.state.error = {
+      kind: 'account',
+      message: 'Premium required to use playback.',
+    };
     let tree!: TestRenderer.ReactTestRenderer;
     await act(async () => {
       tree = TestRenderer.create(<App />);
@@ -182,7 +190,6 @@ describe('account_error backstop (AccountErrorWatcher)', () => {
     vi.mocked(fetchCurrentUser).mockResolvedValue({
       id: 'user-1',
       display_name: 'Premium Pat',
-      product: 'premium',
     });
     let tree!: TestRenderer.ReactTestRenderer;
     await act(async () => {
@@ -190,7 +197,8 @@ describe('account_error backstop (AccountErrorWatcher)', () => {
     });
     expect(treeToStringJSON(tree)).not.toContain('Premium required');
 
-    // Mid-session downgrade: the SDK emits account_error (kind 'account').
+    // Mid-session downgrade: the SDK emits account_error (kind 'account')
+    // and flips the gate even though the profile check passed.
     mockPlayer.state.error = {
       kind: 'account',
       message: 'Premium required to use playback.',

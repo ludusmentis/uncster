@@ -9,7 +9,8 @@
  * 1. Header logout on a playlist route: navigate('/') fires (App returns
  *    to the Home connect view), disconnectPlayer runs before logout, and
  *    the authed chrome resets (Connect label, no playlist content).
- * 2. PremiumGate logout (premiumBlocked path): navigates to '/' too.
+ * 2. PremiumGate logout (premiumBlocked path via SDK account_error):
+ *    navigates to '/' too.
  *
  * Rendering uses react-test-renderer (node-pure, per the project's
  * no-jsdom convention); App touches `window`, so a minimal window stub is
@@ -49,13 +50,19 @@ const { disconnectPlayerMock } = vi.hoisted(() => ({
   disconnectPlayerMock: vi.fn(),
 }));
 
+// Controllable mocked player error so tests can emit the SDK account_error
+// that solely triggers the Premium gate (GET /v1/me no longer has `product`).
+const mockPlayer = vi.hoisted(() => ({
+  state: { error: null as { kind: string; message: string } | null },
+}));
+
 vi.mock('./playback/useSpotifyPlayer', () => ({
   useSpotifyPlayer: () => ({
     deviceId: null,
     isReady: false,
     isPaused: true,
     currentTrack: null,
-    error: null,
+    error: mockPlayer.state.error,
     activateElement: () => {},
     togglePlay: () => {},
   }),
@@ -134,8 +141,8 @@ beforeEach(() => {
   vi.mocked(fetchCurrentUser).mockResolvedValue({
     id: 'user-1',
     display_name: 'Premium Pat',
-    product: 'premium',
   });
+  mockPlayer.state.error = null;
 });
 
 afterEach(() => {
@@ -176,13 +183,17 @@ describe('App.handleLogout (route returns to connect view)', () => {
     expect(json).not.toContain('Playlist tracks');
   });
 
-  it('PremiumGate logout (non-premium block) navigates to "/" too', async () => {
+  it('PremiumGate logout (account_error block) navigates to "/" too', async () => {
     stubWindow('/');
     vi.mocked(fetchCurrentUser).mockResolvedValue({
       id: 'user-1',
       display_name: 'Free Freddie',
-      product: 'free',
     });
+    // Sole Premium trigger (2026 Web API change): the SDK emits account_error.
+    mockPlayer.state.error = {
+      kind: 'account',
+      message: 'Premium required to use playback.',
+    };
     let tree!: TestRenderer.ReactTestRenderer;
     await act(async () => {
       tree = TestRenderer.create(<App />);

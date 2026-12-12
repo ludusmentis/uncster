@@ -13,9 +13,10 @@ export interface SpotifyUser {
   id: string;
   /** May be null per Spotify's docs (rare in practice). */
   display_name: string | null;
-  /** Subscription tier ('premium', 'free', ...). Present with user-read-private (S01-T1). */
-  product: string | null;
 }
+// Note (2026 Web API change): GET /v1/me no longer returns `product`, so the
+// profile response cannot gate Premium. Premium detection is the Web
+// Playback SDK's `account_error` listener (see PremiumGate.tsx).
 
 export class FetchUserError extends Error {
   readonly status: number;
