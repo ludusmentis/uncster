@@ -1,18 +1,20 @@
 # Build stage: install dependencies and build the Vite production bundle
 FROM node:22-alpine AS build
 WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci
-COPY . .
-# Vite bakes VITE_* vars in at build time; compose passes the value via a
-# build arg (unset builds are valid — the app surfaces a friendly
-# "missing client id" error instead of a broken login).
+
+# PKCE is a public-client flow: the client ID is not a secret, but it is baked
+# into the JS bundle at build time, so pass it as a build ARG.
 ARG VITE_SPOTIFY_CLIENT_ID
 ENV VITE_SPOTIFY_CLIENT_ID=$VITE_SPOTIFY_CLIENT_ID
+
+COPY package.json package-lock.json ./
+RUN npm ci --silent
+COPY . .
 RUN npm run build
 
 # Serve stage: nginx serves the static build with SPA fallback
-FROM nginx:alpine
+FROM nginx:1.27-alpine
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 EXPOSE 80
+HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://127.0.0.1/ >/dev/null || exit 1

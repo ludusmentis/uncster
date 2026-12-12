@@ -1,6 +1,9 @@
 node_modules
 dist
+.git
 .gsd
+.agents
 .artifacts
+*.md
 .env
 .env.*
