@@ -18,7 +18,7 @@
  * deck so renderToString can assert the board without effects/fetches.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { navigate } from '../routing';
 import { takePendingGameConfig } from '../game/setupStore';
 import type { GameConfig } from '../game/setupLogic';
@@ -26,8 +26,9 @@ import { clearGameState, clearActiveGameState, loadActiveGameState, resumeGame }
 import { createDeck, songKey, type DeckSong } from '../game/deck';
 import { fetchAllPlaylistTracks, releaseYear } from '../api/tracks';
 import { usePlayerOptional } from '../playback/PlayerProvider';
-import type { PodiumEntry, TurnPlaybackController } from '../game/useGameEngine';
+import type { PodiumEntry, TurnOutcome, TurnPlaybackController } from '../game/useGameEngine';
 import { useGameEngine } from '../game/useGameEngine';
+import { playFeedback } from '../game/feedbackSounds';
 import SongDropList from '../components/SongDropList';
 import TurnResultOverlay from '../components/TurnResultOverlay';
 import NextPlayerSplash from '../components/NextPlayerSplash';
@@ -178,6 +179,21 @@ function TurnBoard({ deck, config }: { deck: TurnSong[]; config: GameConfig }): 
     ? { deviceId: playerSurface.deviceId, isReady: playerSurface.isReady, pause: playerSurface.pause }
     : null;
   const engine = useGameEngine(deck, config, playback);
+
+  // Synthesized drop feedback (M011 / S03, D032/D033/D013): a ta-da arpeggio
+  // on reveal-success / womp-womp glissando on reveal-fail. Keyed on the
+  // engine's outcome so it fires exactly when the reveal overlay appears;
+  // a lastFiredOutcome ref guards the StrictMode dev double-effect from a
+  // double fire. playFeedback is fire-and-forget and never throws (D013),
+  // so the drop is never blocked by audio.
+  const lastFiredOutcome = useRef<TurnOutcome | null>(null);
+  useEffect(() => {
+    const outcome = engine.outcome;
+    if (outcome === null) return;
+    if (lastFiredOutcome.current === outcome) return;
+    lastFiredOutcome.current = outcome;
+    playFeedback(outcome.correct);
+  }, [engine.outcome]);
 
   if (engine.status === 'no-config') {
     return <GameFallback />;

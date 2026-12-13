@@ -1022,6 +1022,8 @@ p {
 }
 
 .game-place-btn--submit {
+  /* Clear gap from the ▼ move arrow (M011 / S02-T1). */
+  margin-left: var(--space-s);
   border-color: var(--neon-green);
   color: var(--text-success);
   background: rgba(57, 255, 20, 0.08);

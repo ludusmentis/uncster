@@ -65,6 +65,28 @@ describe('createDeck', () => {
     const deck = createDeck([relinked], 42);
     expect(deck[0].linked_from?.uri).toBe('spotify:track:original');
   });
+
+  it('deduplicates repeated URIs into one deck entry (M011/S01)', () => {
+    const dupe = [
+      track('Song A', 'spotify:track:a'),
+      track('Song B', 'spotify:track:b'),
+      track('Song A', 'spotify:track:a'),
+      track('Song A', 'spotify:track:a'),
+    ];
+    const deck = createDeck(dupe, 42);
+    expect(deck).toHaveLength(2);
+    expect(deck.map((s) => s.name).sort()).toEqual(['Song A', 'Song B']);
+  });
+
+  it('collapses a relinked variant with its original into one entry (M011/S01)', () => {
+    const relink = [
+      track('Song A', 'spotify:track:a'),
+      track('Song A', 'spotify:track:variant', 'spotify:track:a'),
+    ];
+    const deck = createDeck(relink, 42);
+    expect(deck).toHaveLength(1);
+    expect(deck[0].uri).toBe('spotify:track:a');
+  });
 });
 
 describe('drawNext', () => {

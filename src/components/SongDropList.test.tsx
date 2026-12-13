@@ -255,6 +255,15 @@ describe('SongDropList button-based placement (M010 / S01-T01)', () => {
     expect(onPlace).toHaveBeenCalledWith(0);
   });
 
+  it('submit button carries the spacing class (M011 / S02-T1)', () => {
+    const root = TestRenderer.create(
+      <SongDropList songs={songs} hiddenId="h" onPlace={vi.fn()} />,
+    );
+    expect(glyphButton(findHiddenSlot(root), '✓').props.className).toContain(
+      'game-place-btn--submit',
+    );
+  });
+
   it('hidden slot keeps zero song metadata: ? glyph + opaque handle only (MEM092)', () => {
     const withCover: TurnSong[] = [
       { name: 'With Cover', releaseYear: '2005', artist: 'Alpha', coverUrl: 'https://i/cover.jpg' },

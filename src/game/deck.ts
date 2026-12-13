@@ -48,11 +48,23 @@ export function mulberry32(seed: number): () => number {
  */
 export function createDeck(tracks: SpotifyTrack[], seed: number): DeckSong[] {
   const rng = mulberry32(seed);
-  const deck: DeckSong[] = tracks.map((t) => ({
-    name: t.name,
-    uri: t.uri,
-    linked_from: (t as DeckSong).linked_from ?? null,
-  }));
+  // Deduplicate by song identity (songKey) before shuffling: playlists can
+  // contain the same song more than once (including relinked variant URIs
+  // that normalize to the same key), and the deck must hold each song once
+  // (M011 / S01 — D030: identity = songKey; D031: dedup at deck build only).
+  const seen = new Set<string>();
+  const deck: DeckSong[] = [];
+  for (const t of tracks) {
+    const song: DeckSong = {
+      name: t.name,
+      uri: t.uri,
+      linked_from: (t as DeckSong).linked_from ?? null,
+    };
+    const key = songKey(song);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    deck.push(song);
+  }
   for (let i = deck.length - 1; i > 0; i -= 1) {
     const j = Math.floor(rng() * (i + 1));
     [deck[i], deck[j]] = [deck[j], deck[i]];

@@ -12,6 +12,8 @@ import {
   type SetupState,
 } from '../game/setupLogic';
 import { loadSetupState, saveSetupState, setPendingGameConfig } from '../game/setupStore';
+import { fetchAllPlaylistTracks } from '../api/tracks';
+import { songKey } from '../game/deck';
 
 /**
  * Game setup view (M004 / S03, T5 — D010 / MEM038): full setup surface at
@@ -30,6 +32,11 @@ export default function GameSetup({ id }: { id: string }): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
   const [playlist, setPlaylist] = useState<SpotifyPlaylist | null>(null);
+  // Deduplicated song count (M011 / S01): playlists can repeat a song, and
+  // the short-playlist math must count unique song identities, not raw
+  // tracks.total rows. Null until the track fetch resolves (or on failure —
+  // log-and-continue, falling back to tracks.total per the hint rule).
+  const [uniqueTracks, setUniqueTracks] = useState<number | null>(null);
 
   // Setup state: hydrated per playlist from localStorage on first render.
   const [state, setState] = useState<SetupState>(() => loadSetupState(id));
@@ -64,6 +71,30 @@ export default function GameSetup({ id }: { id: string }): JSX.Element {
     return () => controller.abort();
   }, [id, retryCount]);
 
+  // Fetch all tracks to count unique song identities (M011 / S01). Never
+  // blocks the form: while loading or on failure the warning math falls
+  // back to the raw tracks.total.
+  useEffect(() => {
+    const controller = new AbortController();
+    setUniqueTracks(null);
+    fetchAllPlaylistTracks(id, controller.signal)
+      .then((items) => {
+        const keys = new Set<string>();
+        for (const item of items) {
+          const track = item.item;
+          if (track) {
+            keys.add(songKey({ name: track.name, uri: track.uri, linked_from: (track as { linked_from?: { uri: string } | null }).linked_from }));
+          }
+        }
+        if (!controller.signal.aborted) setUniqueTracks(keys.size);
+      })
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        console.warn('[setup] failed to count unique tracks; falling back to tracks.total', err);
+      });
+    return () => controller.abort();
+  }, [id]);
+
   const updateState = (next: SetupState): void => {
     setState(next);
     saveSetupState(id, next);
@@ -90,9 +121,14 @@ export default function GameSetup({ id }: { id: string }): JSX.Element {
   };
 
   const totalTracks = playlist?.tracks?.total ?? null;
+  // Prefer the deduplicated count once known; fall back to raw total.
+  const countedTracks = uniqueTracks ?? totalTracks;
   const short =
-    totalTracks !== null && isShortPlaylist(state, totalTracks);
-  const startBlocked = validateStart(state, totalTracks ?? 0);
+    countedTracks !== null && isShortPlaylist(state, countedTracks);
+  // validateStart also uses the deduplicated count (M011 / S01): a
+  // playlist with duplicate rows has fewer startable songs than
+  // tracks.total suggests, so the start gate must not overcount.
+  const startBlocked = validateStart(state, countedTracks ?? 0);
 
   const handleStart = (): void => {
     const config: GameConfig = {
@@ -196,7 +232,7 @@ export default function GameSetup({ id }: { id: string }): JSX.Element {
       {short && (
         <section role="alert" className="alert alert--warning">
           <p>
-            Heads up: this playlist has {totalTracks} tracks, but{' '}
+            Heads up: this playlist has {countedTracks} unique tracks, but{' '}
             {state.players.length} player
             {state.players.length === 1 ? '' : 's'} × {state.songsToWin}{' '}
             song{state.songsToWin === 1 ? '' : 's'} each could need{' '}
