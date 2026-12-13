@@ -77,7 +77,9 @@ function validateSnapshot(value: unknown): GameSnapshot | null {
         typeof p === 'object' &&
         p !== null &&
         typeof (p as Record<string, unknown>).id === 'string' &&
-        typeof (p as Record<string, unknown>).name === 'string',
+        typeof (p as Record<string, unknown>).name === 'string' &&
+        ((p as Record<string, unknown>).hardMode === undefined ||
+          typeof (p as Record<string, unknown>).hardMode === 'boolean'),
     ) ||
     typeof c.songsToWin !== 'number'
   ) {
@@ -215,6 +217,7 @@ export function resumeGame(snapshot: GameSnapshot): TurnState | null {
     players: state.players.map((p) => ({
       id: p.id,
       name: p.name,
+      hardMode: p.hardMode,
       songs: p.songs.map((s) => ({ ...s })),
     })),
     deck: state.deck.map((s) => ({ ...s })),

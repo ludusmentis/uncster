@@ -62,6 +62,39 @@ beforeEach(() => {
 });
 
 describe('serialize/parse round-trip', () => {
+  it('round-trips hardMode players through config and resumeGame', () => {
+    const config: GameConfig = {
+      ...CONFIG,
+      players: [
+        { id: 'p1', name: 'Ada', hardMode: true },
+        { id: 'p2', name: 'Grace' },
+      ],
+    };
+    const state = createTurnState(
+      config.players.map((p) => ({ ...p, songs: [] })),
+      TRACKS.map((t) => ({ ...t })),
+      3,
+    );
+    saveGameState('pl-1', config, state);
+    const loaded = loadGameState('pl-1');
+    expect(loaded).not.toBeNull();
+    expect(loaded!.config.players[0].hardMode).toBe(true);
+    expect(loaded!.config.players[1].hardMode).toBeUndefined();
+    const resumed = resumeGame(loaded!)!;
+    expect(resumed.players[0].hardMode).toBe(true);
+    expect(resumed.players[1].hardMode).toBeUndefined();
+  });
+
+  it('still accepts v2 snapshots whose players have no hardMode field', () => {
+    const state = createTurnState(
+      CONFIG.players.map((p) => ({ ...p, songs: [] })),
+      TRACKS.map((t) => ({ ...t })),
+      3,
+    );
+    saveGameState('pl-1', CONFIG, state);
+    expect(loadGameState('pl-1')).not.toBeNull();
+  });
+
   it('round-trips a full snapshot', () => {
     const snapshot: GameSnapshot = {
       version: GAME_SNAPSHOT_VERSION,

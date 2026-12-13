@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addPlayer,
+  totalSongsNeeded,
   DEFAULT_SETUP_STATE,
   DEFAULT_SONGS_TO_WIN,
   isShortPlaylist,
@@ -22,6 +23,40 @@ function stateWith(names: string[], songsToWin = 10): SetupState {
     songsToWin,
   };
 }
+
+describe('addPlayer: hard mode', () => {
+  it('defaults hardMode to false when omitted', () => {
+    const { state } = addPlayer(DEFAULT_SETUP_STATE, 'Ana');
+    expect(state.players[0].hardMode).toBe(false);
+  });
+
+  it('records hardMode on the created player', () => {
+    const { state } = addPlayer(DEFAULT_SETUP_STATE, 'Ana', true);
+    expect(state.players[0].hardMode).toBe(true);
+    const again = addPlayer(state, 'Bo', false);
+    expect(again.state.players[1].hardMode).toBe(false);
+  });
+});
+
+describe('totalSongsNeeded / isShortPlaylist with hard mode', () => {
+  it('counts HARD_MODE_EXTRA extra per hard-mode player', () => {
+    let state = DEFAULT_SETUP_STATE;
+    state = addPlayer(state, 'A', true).state;
+    state = addPlayer(state, 'B').state;
+    state = setSongsToWin(state, 5).state;
+    expect(totalSongsNeeded(state)).toBe(12); // 7 + 5
+    expect(isShortPlaylist(state, 11)).toBe(true);
+    expect(isShortPlaylist(state, 12)).toBe(false);
+  });
+
+  it('matches players × songsToWin when nobody is on hard mode', () => {
+    let state = DEFAULT_SETUP_STATE;
+    state = addPlayer(state, 'A').state;
+    state = addPlayer(state, 'B').state;
+    state = setSongsToWin(state, 4).state;
+    expect(totalSongsNeeded(state)).toBe(8);
+  });
+});
 
 describe('addPlayer', () => {
   it('trims the name on add', () => {

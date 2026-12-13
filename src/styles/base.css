@@ -733,6 +733,15 @@ p {
   color: var(--text-muted);
 }
 
+/* Hard-mode checkbox: inline with the add-player row. */
+.setup-hard-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
 .setup-players {
   list-style: none;
   padding: 0;

@@ -3,10 +3,12 @@ import { navigate } from '../routing';
 import { fetchPlaylist, type SpotifyPlaylist } from '../api/playlists';
 import {
   DEFAULT_SONGS_TO_WIN,
+  HARD_MODE_EXTRA,
   addPlayer,
   removePlayer,
   setSongsToWin,
   isShortPlaylist,
+  totalSongsNeeded,
   validateStart,
   type GameConfig,
   type SetupState,
@@ -41,6 +43,7 @@ export default function GameSetup({ id }: { id: string }): JSX.Element {
   // Setup state: hydrated per playlist from localStorage on first render.
   const [state, setState] = useState<SetupState>(() => loadSetupState(id));
   const [playerName, setPlayerName] = useState('');
+  const [hardMode, setHardMode] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
   const [winReason, setWinReason] = useState<string | null>(null);
 
@@ -101,13 +104,14 @@ export default function GameSetup({ id }: { id: string }): JSX.Element {
   };
 
   const handleAddPlayer = (): void => {
-    const result = addPlayer(state, playerName);
+    const result = addPlayer(state, playerName, hardMode);
     if (result.error) {
       setAddError(result.error);
       return;
     }
     setAddError(null);
     setPlayerName('');
+    setHardMode(false);
     updateState(result.state);
   };
 
@@ -187,6 +191,15 @@ export default function GameSetup({ id }: { id: string }): JSX.Element {
                   setAddError(null);
                 }}
               />
+              <label className="setup-hard-mode" htmlFor="player-hard-mode">
+                <input
+                  id="player-hard-mode"
+                  type="checkbox"
+                  checked={hardMode}
+                  onChange={(e) => setHardMode(e.target.checked)}
+                />
+                {' '}Hard mode (+{HARD_MODE_EXTRA} songs)
+              </label>
               <button className="btn" onClick={handleAddPlayer}>
                 Add
               </button>
@@ -197,7 +210,10 @@ export default function GameSetup({ id }: { id: string }): JSX.Element {
             <ul className="setup-players">
               {state.players.map((player) => (
                 <li key={player.id} className="setup-player">
-                  <span>{player.name}</span>
+                  <span>
+                    {player.hardMode ? <span aria-label="hard mode">💀 </span> : null}
+                    {player.name}
+                  </span>
                   <button
                     className="btn"
                     onClick={() => updateState(removePlayer(state, player.id))}
@@ -233,10 +249,9 @@ export default function GameSetup({ id }: { id: string }): JSX.Element {
         <section role="alert" className="alert alert--warning">
           <p>
             Heads up: this playlist has {countedTracks} unique tracks, but{' '}
-            {state.players.length} player
-            {state.players.length === 1 ? '' : 's'} × {state.songsToWin}{' '}
-            song{state.songsToWin === 1 ? '' : 's'} each could need{' '}
-            {state.players.length * state.songsToWin}. Songs may repeat —
+            {totalSongsNeeded(state)} song{totalSongsNeeded(state) === 1 ? '' : 's'}{' '}
+            could be needed to fill every win condition (hard-mode players
+            count {HARD_MODE_EXTRA} extra). Songs may repeat —
             you can still start if you're okay with that.
           </p>
         </section>

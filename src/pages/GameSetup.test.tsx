@@ -203,6 +203,53 @@ describe('GameSetup (S03-T5)', () => {
     expect(html2).not.toContain('Orlo');
   });
 
+  describe('hard mode', () => {
+    it('renders the hard-mode checkbox in the add-player row', () => {
+      vi.stubGlobal('fetch', vi.fn(() => {
+        throw new Error('GameSetup must not fetch during render');
+      }));
+      const html = renderToString(<GameSetup id="pl-1" />);
+      expect(html).toContain('player-hard-mode');
+      expect(html).toContain('Hard mode');
+    });
+
+    it('marks hard-mode players with a skull icon in the player list', () => {
+      vi.stubGlobal('fetch', vi.fn(() => {
+        throw new Error('GameSetup must not fetch during render');
+      }));
+      localStorage.setItem(
+        'harlequin.setup.pl-1',
+        JSON.stringify({
+          players: [
+            { id: 'p-1', name: 'Orlo', hardMode: true },
+            { id: 'p-2', name: 'Nina', hardMode: false },
+          ],
+          songsToWin: 10,
+        }),
+      );
+      const html = renderToString(<GameSetup id="pl-1" />);
+      expect(html).toContain('💀');
+      expect(html).toContain('Orlo');
+      // The skull marker is per hard-mode player, not global copy.
+      expect(html).not.toContain('💀 Nina');
+    });
+
+    it('accounts for hard-mode quota in the short-playlist warning', async () => {
+      seedTokens();
+      // 1 hard-mode player, songsToWin 2 -> needs 4; playlist has 3 tracks.
+      localStorage.setItem(
+        `harlequin.setup.${DUP_ID}`,
+        JSON.stringify({
+          players: [{ id: 'p-1', name: 'Orlo', hardMode: true }],
+          songsToWin: 2,
+        }),
+      );
+      stubFetch(jsonResponse(METADATA), jsonResponse(ITEMS));
+      const text = await renderSetup(DUP_ID);
+      expect(text).toContain('4 songs could be needed');
+    });
+  });
+
   describe('unique-track counting (M011 / S01 T2)', () => {
     beforeEach(() => {
       seedTokens();

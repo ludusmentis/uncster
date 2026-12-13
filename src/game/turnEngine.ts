@@ -22,6 +22,7 @@
 import { RELEASE_YEAR_PLACEHOLDER } from '../api/tracks';
 import { drawNext, songKey, type DeckSong } from './deck';
 import { judgeDrop } from './correctness';
+import { playerQuota } from './setupLogic';
 
 export type TurnPhase =
   | 'start-card' // start of a turn; start card dealt if the player's list is empty
@@ -46,6 +47,8 @@ export interface TurnSong extends DeckSong {
 export interface TurnPlayer {
   id: string;
   name: string;
+  /** Hard mode: this player must collect HARD_MODE_EXTRA more songs to win. */
+  hardMode?: boolean;
   /** The player's chronologically ordered list of won songs. */
   songs: TurnSong[];
 }
@@ -215,7 +218,10 @@ export function resolveTurn(state: TurnState): TurnState {
   }
   const player = state.players[state.currentIndex];
   let winners = state.winners;
-  if (state.phase === 'reveal-success' && player.songs.length >= state.songsToWin) {
+  if (
+    state.phase === 'reveal-success' &&
+    player.songs.length >= playerQuota(player, state.songsToWin)
+  ) {
     winners = [...state.winners, player.id];
   }
   // Both a non-final win and the final win land in the persisted winner

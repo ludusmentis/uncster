@@ -25,8 +25,8 @@ function song(name: string, releaseYear: string): TurnSong {
   return { name, uri: `spotify:track:${name}`, releaseYear };
 }
 
-function player(id: string, songs: TurnSong[] = []): TurnPlayer {
-  return { id, name: `Player ${id}`, songs };
+function player(id: string, songs: TurnSong[] = [], hardMode = false): TurnPlayer {
+  return { id, name: `Player ${id}`, songs, hardMode };
 }
 
 /** A small deck where top-of-deck order is exactly the array order. */
@@ -208,6 +208,56 @@ describe('drop', () => {
     expect(() => drop(s, 0)).toThrow(/awaiting-drop/);
   });
 });
+
+describe('resolveTurn: hard mode win condition', () => {
+  it('a hard-mode player needs songsToWin + 2 songs to win', () => {
+    // p1 is hard mode with songsToWin 1: needs 3 songs. After the start card
+    // (A-1990) and two correct drops they have 3 songs but only win on the
+    // third drop... start card + 1 drop = 2 songs, which must NOT win.
+    const s0 = createTurnState([player('p1', [], true)], deck(), 1);
+    let s = startTurn(s0); // start card A-1990 (1 song)
+    s = drawHidden(s); // hidden B-2000
+    s = drop(s, 1); // 2000 after 1990 -> correct -> 2 songs < 3
+    s = resolveTurn(s);
+    expect(s.winners).toEqual([]);
+    expect(s.phase).toBe('next-player');
+    // third song: next turn draws C-1995, drops after 1990 -> 3 songs -> win
+    s = continueFrom(s);
+    const s2 = takeTurn(s, 1);
+    expect(s2.winners).toEqual(['p1']);
+    expect(s2.phase).toBe('game-over');
+  });
+
+  it('a normal player still wins at exactly songsToWin while a hard-mode player does not', () => {
+    const s0 = createTurnState(
+      [player('p1', [song('Z-1970', '1970'), song('Y-1980', '1980')], true), player('p2')],
+      deck(),
+      2,
+    );
+    // p1 hard mode with 2 songs: drawing B-2000 and dropping correctly makes
+    // 3 songs, which is >= songsToWin(2) but < 4 (hard mode) -> no win.
+    const s1 = takeTurn(s0, 2);
+    expect(s1.winners).toEqual([]);
+  });
+
+  it('multiple hard-mode players each need +2; normal players win first', () => {
+    const s0 = createTurnState(
+      [
+        player('p1', [song('Z-1970', '1970')]),
+        player('p2', [song('Z-1970', '1970')], true),
+      ],
+      deck(),
+      2,
+    );
+    // p1 (normal): draw B-2000, drop after 1970 -> 2 songs -> wins at quota.
+    const s1 = takeTurn(s0, 1);
+    expect(s1.winners).toEqual(['p1']);
+    // p2 (hard mode): same drop reaches only 2 songs; quota is 4 -> no win.
+    const s2 = takeTurn(s1, 1);
+    expect(s2.winners).toEqual(['p1']);
+    expect(s2.finished).toBe(false);
+  });
+})
 
 describe('resolveTurn: rotation and winner removal', () => {
   it('rotates players strictly in creation order, landing in next-player', () => {

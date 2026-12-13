@@ -168,7 +168,7 @@ function init(deck: TurnSong[], injectedConfig: GameConfig | null | undefined): 
     ? resumeGame(snapshot)
     : null;
   const base = resumed ?? createTurnState(
-    config.players.map((p) => ({ id: p.id, name: p.name, songs: [] })),
+    config.players.map((p) => ({ id: p.id, name: p.name, hardMode: p.hardMode, songs: [] })),
     deck,
     config.songsToWin,
   );

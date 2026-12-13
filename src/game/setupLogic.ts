@@ -10,6 +10,27 @@
 export interface Player {
   id: string;
   name: string;
+  /** Hard mode: this player must collect HARD_MODE_EXTRA more songs to win. */
+  hardMode?: boolean;
+}
+
+/** Extra songs a hard-mode player must collect beyond `songsToWin`. */
+export const HARD_MODE_EXTRA = 2;
+
+/** The number of songs `player` must hold to win given the base `songsToWin`. */
+export function playerQuota(
+  player: Pick<Player, 'hardMode'>,
+  songsToWin: number,
+): number {
+  return songsToWin + (player.hardMode ? HARD_MODE_EXTRA : 0);
+}
+
+/** Total songs needed across all players (each hard-mode player +2). */
+export function totalSongsNeeded(state: SetupState): number {
+  return state.players.reduce(
+    (sum, p) => sum + playerQuota(p, state.songsToWin),
+    0,
+  );
 }
 
 export interface SetupState {
@@ -40,7 +61,11 @@ export interface AddPlayerResult {
 }
 
 /** Add a player by name. Trims; rejects empty and case-insensitive duplicates. */
-export function addPlayer(state: SetupState, name: string): AddPlayerResult {
+export function addPlayer(
+  state: SetupState,
+  name: string,
+  hardMode = false,
+): AddPlayerResult {
   const trimmed = name.trim();
   if (trimmed === '') {
     return { state, error: 'Enter a player name.' };
@@ -54,7 +79,10 @@ export function addPlayer(state: SetupState, name: string): AddPlayerResult {
   return {
     state: {
       ...state,
-      players: [...state.players, { id: crypto.randomUUID(), name: trimmed }],
+      players: [
+        ...state.players,
+        { id: crypto.randomUUID(), name: trimmed, hardMode },
+      ],
     },
     error: null,
   };
@@ -100,7 +128,7 @@ export function isShortPlaylist(
   state: SetupState,
   totalTracks: number,
 ): boolean {
-  return totalTracks < state.players.length * state.songsToWin;
+  return totalTracks < totalSongsNeeded(state);
 }
 
 /**
