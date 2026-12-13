@@ -20,8 +20,11 @@
 import type { GameConfig } from './setupLogic';
 import type { TurnPhase, TurnState } from './turnEngine';
 
-/** Snapshot envelope version. Bump on any format change (D015-style). */
-export const GAME_SNAPSHOT_VERSION = 1;
+/** Snapshot envelope version. Bump on any format change (D015-style).
+ * v2 (M010/S03): adds the persisted 'next-player' interstitial phase; v1
+ * snapshots (pre-interstitial) are incompatible and discarded once — players
+ * land back on setup (documented observable behavior). */
+export const GAME_SNAPSHOT_VERSION = 2;
 
 const KEY_PREFIX = 'harlequin.game.';
 const ACTIVE_POINTER_KEY = 'harlequin.game.active';
@@ -43,6 +46,8 @@ const TURN_PHASES: readonly TurnPhase[] = [
   'awaiting-drop',
   'reveal-success',
   'reveal-fail',
+  'player-won', // M010/S04: persisted winner splash phase (no version bump — v2 superset)
+  'next-player',
   'game-over',
 ];
 

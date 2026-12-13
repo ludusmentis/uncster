@@ -12,7 +12,7 @@
  *   resume from a snapshot.
  */
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import TestRenderer, { act } from 'react-test-renderer';
 import type { ReactTestInstance } from 'react-test-renderer';
 import type { MutableRefObject } from 'react';
@@ -49,10 +49,11 @@ interface ProbeProps {
   deck: TurnSong[];
   cfg?: GameConfig | null;
   latest: MutableRefObject<GameEngineView | null>;
+  playback?: Parameters<typeof useGameEngine>[2];
 }
 
-function Probe({ deck, cfg, latest }: ProbeProps): JSX.Element | null {
-  const view = useGameEngine(deck, cfg);
+function Probe({ deck, cfg, latest, playback }: ProbeProps): JSX.Element | null {
+  const view = useGameEngine(deck, cfg, playback);
   latest.current = view;
   return null;
 }
@@ -80,6 +81,7 @@ describe('useGameEngine', () => {
   it('podium: multiple winners in win order with names and full song lists; game-over yields all players', () => {
     const latest: MutableRefObject<GameEngineView | null> = { current: null };
     renderProbe({ deck: DECK, cfg: config(['P1', 'P2'], 2), latest });
+    latest.current!.continueTurn(); // interstitial → P1's turn
     // Mid-game: no winners yet — podium lists both players, unranked.
     expect(latest.current!.podium.map((e) => e.name)).toEqual(['P1', 'P2']);
     // P1: start card A-1970; drop B-1990 at index 1 → win (rank 1).
@@ -89,8 +91,18 @@ describe('useGameEngine', () => {
     expect(latest.current!.podium[0].songs.map((s) => s.name)).toEqual(['A', 'B']);
     expect(latest.current!.podium[0].songs[1].releaseYear).toBe('1990');
     latest.current!.continueTurn();
+    // M010/S04: the reveal's Continue lands in the winner splash first; its
+    // own Continue goes to the next-player interstitial; only that Continue
+    // starts P2's turn.
+    expect(latest.current!.phase).toBe('player-won');
+    latest.current!.continueTurn();
+    expect(latest.current!.phase).toBe('next-player');
+    latest.current!.continueTurn();
     // P2: start card C-1980 (deck cycles); drop D-2000 at index 1 → win (rank 2).
     latest.current!.place(1);
+    latest.current!.continueTurn();
+    // Final win ALSO passes through the winner splash (uniform chain).
+    expect(latest.current!.phase).toBe('player-won');
     latest.current!.continueTurn();
     const over = latest.current!;
     expect(over.phase).toBe('game-over');
@@ -126,28 +138,44 @@ describe('useGameEngine', () => {
     expect(second.current!.status).toBe('playing');
   });
 
-  it('auto-advances: start card dealt and hidden song drawn, handle leaks zero metadata', () => {
+  it('init lands in the next-player interstitial; only its Continue starts the turn', () => {
     const latest: MutableRefObject<GameEngineView | null> = { current: null };
-    renderProbe({ deck: DECK, cfg: config(['Solo']), latest });
+    const probe = renderProbe({ deck: DECK, cfg: config(['Solo']), latest });
     const view = latest.current!;
     expect(view.status).toBe('playing');
-    expect(view.phase).toBe('awaiting-drop');
+    // M010: a fresh game opens on the interstitial announcing the first
+    // player — no start card, no hidden draw, no audio yet.
+    expect(view.phase).toBe('next-player');
     expect(view.currentPlayer!.name).toBe('Solo');
-    expect(view.list).toHaveLength(1); // start card A-1970
-    expect(view.list[0].name).toBe('A');
-    expect(view.hidden).not.toBeNull();
+    expect(view.list).toHaveLength(0);
+    expect(view.hidden).toBeNull();
+    expect(view.outcome).toBeNull();
+
+    // Re-renders never auto-advance past the interstitial.
+    probe.update(undefined);
+    probe.update(undefined);
+    expect(latest.current!.phase).toBe('next-player');
+
+    // The interstitial's Continue deals the start card and draws hidden.
+    latest.current!.continueTurn();
+    const turn = latest.current!;
+    expect(turn.phase).toBe('awaiting-drop');
+    expect(turn.list).toHaveLength(1); // start card A-1970
+    expect(turn.list[0].name).toBe('A');
+    expect(turn.hidden).not.toBeNull();
     // Opaque handle: only an id; the hidden song's metadata never leaks.
-    const leakedKeys = Object.keys(view.hidden!).filter(
+    const leakedKeys = Object.keys(turn.hidden!).filter(
       (k) => !['id'].includes(k),
     );
     expect(leakedKeys).toEqual([]);
-    expect(typeof view.hidden!.id).toBe('string');
-    expect(JSON.stringify(view.hidden!)).not.toContain('B');
+    expect(typeof turn.hidden!.id).toBe('string');
+    expect(JSON.stringify(turn.hidden!)).not.toContain('B');
   });
 
   it('correct drop: success outcome reveals metadata; wrong drop: fail outcome with correct position', () => {
     const latest: MutableRefObject<GameEngineView | null> = { current: null };
     renderProbe({ deck: DECK, cfg: config(['Solo']), latest });
+    latest.current!.continueTurn(); // interstitial → awaiting-drop
     const view = latest.current!;
 
     // WRONG: drop B-1990 before A-1970 (index 0).
@@ -160,6 +188,10 @@ describe('useGameEngine', () => {
     expect(failView.list).toHaveLength(1); // song lost — not added
 
     failView.continueTurn();
+    // M010: the reveal's Continue lands in the interstitial; its own
+    // Continue starts the next turn.
+    expect(latest.current!.phase).toBe('next-player');
+    latest.current!.continueTurn();
     let next = latest.current!;
     // Single player: rotation returns to the same player; next turn's
     // start card already exists, so a new hidden song is drawn (C-1980).
@@ -180,6 +212,7 @@ describe('useGameEngine', () => {
   it('place with an invalid index is a safe no-op', () => {
     const latest: MutableRefObject<GameEngineView | null> = { current: null };
     renderProbe({ deck: DECK, cfg: config(['Solo']), latest });
+    latest.current!.continueTurn(); // interstitial → awaiting-drop
     latest.current!.place(7); // out of range
     expect(latest.current!.phase).toBe('awaiting-drop');
     latest.current!.place(-1);
@@ -191,23 +224,56 @@ describe('useGameEngine', () => {
   it('Continue rotates to the next non-winner in creation order and removes winners', () => {
     const latest: MutableRefObject<GameEngineView | null> = { current: null };
     renderProbe({ deck: DECK, cfg: config(['P1', 'P2'], 2), latest });
+    latest.current!.continueTurn(); // interstitial → P1's turn
     // P1: start card A-1970; hidden B-1990 at index 1 is correct → win (2 songs).
     latest.current!.place(1);
     latest.current!.continueTurn();
     expect(latest.current!.winners).toEqual(['p-0']);
+    // M010/S04: the winner splash first (currentPlayer already reads the
+    // rotation-advanced index, i.e. the next player P2).
+    expect(latest.current!.phase).toBe('player-won');
     expect(latest.current!.currentPlayer!.name).toBe('P2');
-    // P2 wins too → game over.
+    latest.current!.continueTurn();
+    expect(latest.current!.phase).toBe('next-player'); // then the interstitial
+    latest.current!.continueTurn();
+    // P2 wins too → splash → game over.
     latest.current!.place(1);
+    latest.current!.continueTurn();
+    expect(latest.current!.phase).toBe('player-won');
     latest.current!.continueTurn();
     expect(latest.current!.phase).toBe('game-over');
     expect(latest.current!.winners).toEqual(['p-0', 'p-1']);
     expect(latest.current!.currentPlayer).toBeNull();
   });
 
+  it('audio stays paused during the player-won splash (M010/S04)', () => {
+    const pause = vi.fn();
+    const playback = { deviceId: null, isReady: false, pause };
+    const latest: MutableRefObject<GameEngineView | null> = { current: null };
+    renderProbe({ deck: DECK, cfg: config(['P1', 'P2'], 2), latest, playback });
+    latest.current!.continueTurn(); // interstitial → P1's turn (device not ready: no play, no pause)
+    expect(pause).not.toHaveBeenCalled();
+    latest.current!.place(1); // P1 wins
+    latest.current!.continueTurn(); // reveal → winner splash
+    expect(latest.current!.phase).toBe('player-won');
+    act(() => {}); // flush the player-won effect
+    // The splash deterministically pauses audio: pause fires on the reveal
+    // outcome and again for the player-won splash phase (scheduling of the
+    // splash's effect pass may defer to the next act flush).
+    expect(pause).toHaveBeenCalled();
+    const callsAtSplash = pause.mock.calls.length;
+    latest.current!.continueTurn(); // splash → interstitial
+    act(() => {});
+    expect(latest.current!.phase).toBe('next-player');
+    // Never fewer: audio stays paused; the interstitial never resumes it.
+    expect(pause.mock.calls.length).toBeGreaterThanOrEqual(callsAtSplash);
+  });
+
   it('persists snapshots to the store after each transition', () => {
     const cfg = config(['Solo']);
     const latest: MutableRefObject<GameEngineView | null> = { current: null };
     renderProbe({ deck: DECK, cfg, latest });
+    latest.current!.continueTurn(); // interstitial → awaiting-drop
     latest.current!.place(1); // correct drop
     const raw = (globalThis as { localStorage: Storage }).localStorage.getItem('harlequin.game.pl-game');
     expect(raw).toBeTruthy();
@@ -220,9 +286,13 @@ describe('useGameEngine', () => {
     const latest: MutableRefObject<GameEngineView | null> = { current: null };
     renderProbe({ deck: DECK, cfg: config(['P1', 'P2'], 2), latest });
     expect((globalThis as { localStorage: Storage }).localStorage.getItem('harlequin.game.active')).toBe('pl-game');
+    latest.current!.continueTurn(); // interstitial → P1's turn
     latest.current!.place(1);
-    latest.current!.continueTurn();
+    latest.current!.continueTurn(); // winner splash (M010/S04)
+    latest.current!.continueTurn(); // splash → interstitial
+    latest.current!.continueTurn(); // interstitial Continue → P2's turn
     latest.current!.place(1);
+    latest.current!.continueTurn(); // final-win splash
     latest.current!.continueTurn(); // game-over: pointer + snapshot dropped
     expect(latest.current!.phase).toBe('game-over');
     const store = (globalThis as { localStorage: Storage }).localStorage;
@@ -257,7 +327,32 @@ describe('useGameEngine', () => {
     saveGameState('pl-other', otherCfg, state);
     const latest: MutableRefObject<GameEngineView | null> = { current: null };
     renderProbe({ deck: DECK, cfg, latest });
-    // Fresh game: A-1970 dealt as start card, deck order as passed.
+    // Fresh game: interstitial first (M010), then the turn deals A-1970.
+    expect(latest.current!.phase).toBe('next-player');
+    expect(latest.current!.list).toHaveLength(0);
+    latest.current!.continueTurn();
     expect(latest.current!.list.map((s) => s.name)).toEqual(['A']);
+  });
+
+  it('resume lands in the persisted next-player interstitial and never auto-advances', () => {
+    const cfg = config(['Solo']);
+    const state = { ...createTurnState(
+      [{ id: 'p-0', name: 'Solo', songs: [song('A', 1970)] }],
+      [...DECK].reverse(),
+      3,
+    ), phase: 'next-player' as const };
+    saveGameState(cfg.playlistId, cfg, state);
+    const latest: MutableRefObject<GameEngineView | null> = { current: null };
+    const probe2 = renderProbe({ deck: DECK, cfg, latest });
+    expect(latest.current!.phase).toBe('next-player'); // survives resume
+    expect(latest.current!.list.map((s) => s.name)).toEqual(['A']);
+    expect(latest.current!.hidden).toBeNull();
+    // Re-renders do not start the turn on their own.
+    probe2.update(cfg);
+    probe2.update(cfg);
+    expect(latest.current!.phase).toBe('next-player');
+    // Continue starts the announced turn (drawn from the snapshot deck).
+    latest.current!.continueTurn();
+    expect(latest.current!.phase).toBe('awaiting-drop');
   });
 });

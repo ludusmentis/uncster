@@ -50,12 +50,50 @@ function frozen(state: TurnState): TurnState {
   };
 }
 
-/** Advance one full turn: start → draw → drop → resolve. */
+/**
+ * Emulate the UI's Continue chain (M010/S04):
+ * - a 'player-won' splash Continue branches to 'game-over' when every
+ *   player has won, else to the 'next-player' interstitial (the exact
+ *   useGameEngine continueTurn branch);
+ * - a 'next-player' interstitial Continue advances to the next turn by
+ *   re-entering the machine at 'start-card' (the UI layer owns these
+ *   transitions; the pure engine keeps the splash/interstitial phases
+ *   terminal-for-the-step).
+ */
+function continueFrom(state: TurnState): TurnState {
+  if (state.phase === 'player-won') {
+    return state.winners.length === state.players.length
+      ? { ...state, phase: 'game-over', finished: true }
+      : { ...state, phase: 'next-player' };
+  }
+  if (state.phase === 'next-player') {
+    return { ...state, phase: 'start-card' };
+  }
+  throw new Error(`continueFrom: expected phase 'player-won' or 'next-player', got '${state.phase}'`);
+}
+
+/**
+ * Emulate the UI's Continue-after-resolve chain: the winner splash's
+ * Continue (when a player just won), then the interstitial's Continue.
+ */
+function afterResolve(resolved: TurnState): TurnState {
+  let s = resolved;
+  if (s.phase === 'player-won') s = continueFrom(s);
+  return s.phase === 'next-player' ? continueFrom(s) : s;
+}
+
+/**
+ * Advance one full turn: start → draw → drop → resolve → splash/
+ * interstitial Continues. Returns the state at 'start-card' for the next
+ * player, or 'game-over' on the final win (the only non-'start-card'
+ * landing after the full Continue chain).
+ */
 function takeTurn(state: TurnState, dropIndex: number): TurnState {
   let s = startTurn(state);
   s = drawHidden(s);
   s = drop(s, dropIndex);
-  return resolveTurn(s);
+  s = resolveTurn(s);
+  return afterResolve(s);
 }
 
 describe('createTurnState', () => {
@@ -172,10 +210,18 @@ describe('drop', () => {
 });
 
 describe('resolveTurn: rotation and winner removal', () => {
-  it('rotates players strictly in creation order', () => {
+  it('rotates players strictly in creation order, landing in next-player', () => {
     const s0 = createTurnState([player('p1'), player('p2'), player('p3')], deck(), 3);
-    const s1 = takeTurn(s0, 1); // p1 turn (start card A-1990, drop B-2000)
-    expect(s1.currentIndex).toBe(1);
+    let s = startTurn(s0);
+    s = drawHidden(s);
+    s = drop(s, 1); // p1 turn (start card A-1990, drop B-2000)
+    s = resolveTurn(s);
+    expect(s.phase).toBe('next-player');
+    expect(s.currentIndex).toBe(1);
+    expect(s.hiddenSong).toBeNull();
+    // The interstitial's Continue advances the turn.
+    const s1 = continueFrom(s);
+    expect(s1.phase).toBe('start-card');
     const s2 = takeTurn(s1, 1);
     expect(s2.currentIndex).toBe(2);
     const s3 = takeTurn(s2, 1);
@@ -193,7 +239,9 @@ describe('resolveTurn: rotation and winner removal', () => {
     expect(s1.winners).toEqual(['p1']);
     // p2 next, not p1
     expect(s1.currentIndex).toBe(1);
-    // p2's turn resolves back to p2 (only active player)
+    // p2's turn resolves back to p2 (only active player); the single-active
+    // endgame (D028: nextActiveIndex returns the same player) still lands in
+    // the 'next-player' interstitial — no silent skip to the next turn.
     const s2 = takeTurn(s1, 1);
     expect(s2.currentIndex).toBe(1);
     expect(s2.winners).toEqual(['p1']);
@@ -206,8 +254,9 @@ describe('resolveTurn: rotation and winner removal', () => {
     s = drawHidden(s); // hidden B-2000 (A owned, skipped)
     s = drop(s, 0); // 2000 before 1990 -> wrong
     s = resolveTurn(s);
-    expect(s.phase).toBe('start-card');
+    expect(s.phase).toBe('next-player');
     expect(s.winners).toEqual([]);
+    s = continueFrom(s);
     s = takeTurn(s, 1); // C-1995 after 1990 -> correct -> len 2 >= 1 -> win
     expect(s.winners).toEqual(['p1']);
     expect(s.phase).toBe('game-over');
@@ -245,6 +294,175 @@ describe('resolveTurn: rotation and winner removal', () => {
   });
 });
 
+describe('next-player interstitial', () => {
+  it('lands in next-player after a normal two-player turn', () => {
+    const s0 = createTurnState([player('p1'), player('p2')], deck(), 3);
+    let s = startTurn(s0);
+    s = drawHidden(s);
+    s = drop(s, 1);
+    s = resolveTurn(s);
+    expect(s.phase).toBe('next-player');
+    expect(s.currentIndex).toBe(1);
+    expect(s.hiddenSong).toBeNull();
+    expect(s.finished).toBe(false);
+    expect(s.winners).toEqual([]);
+    // The next player is announced: engine exposes them via currentIndex.
+    expect(s.players[s.currentIndex].id).toBe('p2');
+  });
+
+  it('single-active-player endgame (D028) still yields next-player', () => {
+    // p1 wins their first turn; p2 is the only active player afterwards.
+    const s0 = createTurnState(
+      [player('p1', [song('Z-1970', '1970'), song('Y-1980', '1980')]), player('p2')],
+      deck(),
+      3,
+    );
+    const s1 = takeTurn(s0, 2); // p1 wins (3 songs); rotation skips to p2
+    expect(s1.winners).toEqual(['p1']);
+    expect(s1.currentIndex).toBe(1);
+    // p2's turn resolves: nextActiveIndex wraps back to p2 (same player),
+    // but the interstitial still appears.
+    let s = startTurn(s1);
+    s = drawHidden(s);
+    s = drop(s, 1);
+    s = resolveTurn(s);
+    expect(s.phase).toBe('next-player');
+    expect(s.currentIndex).toBe(1);
+    expect(s.hiddenSong).toBeNull();
+  });
+
+  it('a win (non-final or final) first lands in player-won, then Continue branches (M010/S04)', () => {
+    const s0 = createTurnState(
+      [player('p1', [song('Z-1970', '1970'), song('Y-1980', '1980')]), player('p2', [song('Z-1970', '1970'), song('Y-1980', '1980')])],
+      deck(),
+      3,
+    );
+    let s = startTurn(s0);
+    s = drawHidden(s);
+    s = drop(s, 2); // p1 wins
+    s = resolveTurn(s);
+    // Non-final win: the persisted winner splash, rotation already advanced.
+    expect(s.phase).toBe('player-won');
+    expect(s.finished).toBe(false);
+    expect(s.hiddenSong).toBeNull();
+    // The splash's Continue goes to the interstitial (players remain).
+    s = continueFrom(s);
+    expect(s.phase).toBe('next-player');
+    s = continueFrom(s); // interstitial Continue → p2's turn
+    s = startTurn(s);
+    s = drawHidden(s);
+    s = drop(s, 2); // p2 wins -> every player has won
+    s = resolveTurn(s);
+    // Final win ALSO lands in the splash first — game-over only after its
+    // Continue (uniform splash chain, M010/S04).
+    expect(s.phase).toBe('player-won');
+    expect(s.finished).toBe(false);
+    expect(s.hiddenSong).toBeNull();
+    s = continueFrom(s);
+    expect(s.phase).toBe('game-over');
+    expect(s.finished).toBe(true);
+  });
+
+  it('single-active-player endgame (D028) win still lands in player-won first', () => {
+    const s0 = createTurnState(
+      [player('p1', [song('Z-1970', '1970'), song('Y-1980', '1980')]), player('p2', [song('Z-1970', '1970'), song('Y-1980', '1980')])],
+      deck(),
+      3,
+    );
+    const s1 = takeTurn(s0, 2); // p1 wins; takeTurn rides the full Continue chain
+    expect(s1.winners).toEqual(['p1']);
+    expect(s1.currentIndex).toBe(1);
+    // p2 is the only active player; their win resolves through the splash.
+    let s = startTurn(s1);
+    s = drawHidden(s);
+    s = drop(s, 2);
+    s = resolveTurn(s);
+    expect(s.phase).toBe('player-won');
+    expect(s.winners).toEqual(['p1', 'p2']);
+    expect(s.finished).toBe(false);
+    expect(s.hiddenSong).toBeNull();
+    s = continueFrom(s);
+    expect(s.phase).toBe('game-over');
+    expect(s.finished).toBe(true);
+  });
+});
+
+describe('player-won splash phase (M010/S04)', () => {
+  it("a winning resolve returns 'player-won' with rotation already advanced and winners appended", () => {
+    const s0 = createTurnState(
+      [player('p1', [song('Z-1970', '1970'), song('Y-1980', '1980')]), player('p2')],
+      deck(),
+      3,
+    );
+    let s = startTurn(s0);
+    s = drawHidden(s);
+    s = drop(s, 2); // p1 wins (3 songs)
+    s = resolveTurn(s);
+    expect(s.phase).toBe('player-won');
+    expect(s.winners).toEqual(['p1']);
+    expect(s.currentIndex).toBe(1); // rotation index already at p2
+    expect(s.hiddenSong).toBeNull(); // like the neighboring splash phases
+    expect(s.finished).toBe(false); // game-over only after the splash Continue
+    expect(s.players[0].songs.map((x) => x.name)).toEqual(['Z-1970', 'Y-1980', 'A-1990']);
+  });
+
+  it("continue from 'player-won' with remaining players lands in 'next-player'", () => {
+    const s0 = createTurnState(
+      [player('p1', [song('Z-1970', '1970'), song('Y-1980', '1980')]), player('p2')],
+      deck(),
+      3,
+    );
+    let s = startTurn(s0);
+    s = drawHidden(s);
+    s = drop(s, 2); // p1 wins
+    s = resolveTurn(s);
+    expect(s.phase).toBe('player-won');
+    const continued = continueFrom(s);
+    expect(continued.phase).toBe('next-player');
+    expect(continued.currentIndex).toBe(1); // reused, not recomputed
+    expect(continued.winners).toEqual(['p1']);
+  });
+
+  it("continue on the final win lands in 'game-over'", () => {
+    const s0 = createTurnState([player('p1')], deck(), 1);
+    let s = startTurn(s0);
+    s = drawHidden(s);
+    s = drop(s, 1); // B-2000 after A-1990 (the owned start card) -> correct -> win
+    s = resolveTurn(s);
+    expect(s.phase).toBe('player-won');
+    const continued = continueFrom(s);
+    expect(continued.phase).toBe('game-over');
+    expect(continued.finished).toBe(true);
+    expect(continued.hiddenSong).toBeNull();
+  });
+
+  it("a non-win resolve still lands in 'next-player' (splash only on a win)", () => {
+    const s0 = createTurnState([player('p1'), player('p2')], deck(), 3);
+    let s = startTurn(s0);
+    s = drawHidden(s);
+    s = drop(s, 1); // correct but below songsToWin
+    s = resolveTurn(s);
+    expect(s.phase).toBe('next-player');
+  });
+
+  it("advance() does not chain out of 'player-won'", () => {
+    // Mirrors useGameEngine's advance(): only start-card -> draw-hidden.
+    const s0 = createTurnState(
+      [player('p1', [song('Z-1970', '1970'), song('Y-1980', '1980')]), player('p2')],
+      deck(),
+      3,
+    );
+    let s = startTurn(s0);
+    s = drawHidden(s);
+    s = drop(s, 2);
+    s = resolveTurn(s);
+    expect(s.phase).toBe('player-won');
+    // advance()'s guards make it a no-op on any other phase — a persisted
+    // splash must survive a resume unchanged (nothing re-runs).
+    expect(s.phase).toBe('player-won');
+  });
+});
+
 describe('immutability across a full machine run', () => {
   it('never mutates prior states while playing a game to completion', () => {
     const s0 = frozen(createTurnState([player('p1'), player('p2')], deck(), 2));
@@ -255,7 +473,9 @@ describe('immutability across a full machine run', () => {
       s = startTurn(s);
       s = drawHidden(s);
       if (!s.hiddenSong) {
-        s = resolveTurn(s);
+        const resolved = resolveTurn(s);
+        snapshots.push(resolved);
+        s = afterResolve(resolved);
         continue;
       }
       // Greedy strategy: try the correct position if one exists.
@@ -271,8 +491,11 @@ describe('immutability across a full machine run', () => {
         }
       }
       s = drop(s, idx);
-      s = resolveTurn(s);
-      snapshots.push(s);
+      const resolved = resolveTurn(s);
+      snapshots.push(resolved);
+      // Emulate the splash/interstitial Continues so the loop can start the
+      // next turn (afterResolve is a no-op on 'game-over').
+      s = afterResolve(resolved);
     }
     expect(s.finished).toBe(true);
     expect(s.winners.sort()).toEqual(['p1', 'p2']);

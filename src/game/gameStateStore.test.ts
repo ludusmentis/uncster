@@ -96,6 +96,32 @@ describe('version and shape fallback', () => {
     expect(getActivePlaylistId()).toBeNull();
   });
 
+  // M010/S03 T02: v2 bumps the snapshot format for the persisted
+  // 'next-player' interstitial phase; v1 in-flight games are discarded
+  // once — players land back on setup (documented observable behavior).
+  it('discards a v1 snapshot explicitly (one-time v1 discard)', () => {
+    const v1 = JSON.stringify({
+      version: 1,
+      config: CONFIG,
+      state: {
+        players: CONFIG.players.map((p) => ({ ...p, songs: [] })),
+        deck: TRACKS,
+        currentIndex: 0,
+        phase: 'awaiting-drop',
+        hiddenSong: null,
+        winners: [],
+        songsToWin: 3,
+        finished: false,
+      },
+    });
+    storage.setItem('harlequin.game.pl-1', v1);
+    storage.setItem('harlequin.game.active', 'pl-1');
+    expect(loadGameState('pl-1')).toBeNull();
+    // The stale v1 game and its pointer are removed.
+    expect(storage.getItem('harlequin.game.pl-1')).toBeNull();
+    expect(getActivePlaylistId()).toBeNull();
+  });
+
   it('discards a wrong-shape snapshot (empty deck)', () => {
     const malformed = JSON.stringify({
       version: GAME_SNAPSHOT_VERSION,
@@ -186,6 +212,60 @@ describe('resumeGame reconstruction', () => {
     const next = drop(resumed!, state.players[0].songs.length);
     expect(['reveal-success', 'reveal-fail']).toContain(next.phase);
     expect(resolveTurn(next).currentIndex).toBeGreaterThan(state.currentIndex - 1);
+  });
+
+  // M010/S03 T02: a persisted 'next-player' interstitial round-trips at v2
+  // and resumes unchanged (hiddenSong must be null mid-interstitial).
+  it('round-trips and resumes a v2 snapshot in the next-player phase unchanged', () => {
+    const state = {
+      ...createTurnState(CONFIG.players.map((p) => ({ ...p, songs: [] })), TRACKS, 3),
+      phase: 'next-player' as const,
+      hiddenSong: null,
+      winners: ['Grace'],
+      finished: false,
+    };
+    saveGameState('pl-1', CONFIG, state);
+    const loaded = loadGameState('pl-1');
+    expect(loaded).not.toBeNull();
+    expect(loaded!.version).toBe(GAME_SNAPSHOT_VERSION);
+    expect(loaded!.version).toBe(2);
+    const resumed = resumeGame(loaded!);
+    expect(resumed).not.toBeNull();
+    expect(resumed!.phase).toBe('next-player');
+    expect(resumed!.hiddenSong).toBeNull();
+    expect(resumed!.winners).toEqual(['Grace']);
+    expect(resumed!.currentIndex).toBe(state.currentIndex);
+    expect(resumed!.players).toEqual(state.players);
+    // The raw persisted envelope is exactly v2.
+    expect(JSON.parse(storage.getItem('harlequin.game.pl-1')!).version).toBe(2);
+  });
+
+  // M010/S04 T01: the persisted 'player-won' winner-splash phase round-trips
+  // at v2 (no version bump — TURN_PHASES superset) and resumes unchanged.
+  it('round-trips and resumes a v2 snapshot in the player-won phase unchanged', () => {
+    const state = {
+      ...createTurnState(CONFIG.players.map((p) => ({ ...p, songs: [] })), TRACKS, 3),
+      phase: 'player-won' as const,
+      hiddenSong: null,
+      winners: ['Ada'],
+      currentIndex: 1, // rotation already advanced past the just-won player
+      finished: false,
+    };
+    saveGameState('pl-1', CONFIG, state);
+    const loaded = loadGameState('pl-1');
+    expect(loaded).not.toBeNull();
+    expect(loaded!.version).toBe(GAME_SNAPSHOT_VERSION);
+    expect(loaded!.version).toBe(2);
+    const resumed = resumeGame(loaded!);
+    expect(resumed).not.toBeNull();
+    expect(resumed!.phase).toBe('player-won');
+    expect(resumed!.hiddenSong).toBeNull();
+    expect(resumed!.winners).toEqual(['Ada']);
+    expect(resumed!.currentIndex).toBe(1);
+    expect(resumed!.finished).toBe(false);
+    expect(resumed!.players).toEqual(state.players);
+    // The raw persisted envelope is exactly v2.
+    expect(JSON.parse(storage.getItem('harlequin.game.pl-1')!).version).toBe(2);
   });
 
   it('returns null on a structurally invalid state', () => {

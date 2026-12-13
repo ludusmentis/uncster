@@ -1,19 +1,18 @@
 /**
- * Tests for SongDropList (M007 / S02, T03).
+ * Tests for SongDropList (M010 / S01, T01) — button-based placement.
  *
- * The drop-index resolution logic (`resolveDropIndex`) is the core pure
- * unit under test — it decides which insertion gap the pointer targets.
- * Rendering is verified with react-test-renderer (node-pure, no jsdom,
- * per project convention): gap structure, hidden-slot handle attributes
- * (touch-action comes from CSS; the handle is focusable role=button),
- * and the keyboard fallback placement path (Enter / arrow keys invoke
- * onPlace with the expected index). Pointer-event drag is exercised via
- * the same resolver contract the handlers consume.
+ * The hidden song's ? box repositions itself within the list via real
+ * ▲/▼/✓ buttons: the candidate index starts at 0 (top), ▲/▼ move one
+ * row at a time (aria-disabled at the bounds, never `disabled`), and ✓
+ * submits onPlace(candidateIndex). Rendering is verified with
+ * react-test-renderer (node-pure, no jsdom, per project convention):
+ * spliced render order, button semantics, and the MEM092
+ * zero-song-metadata contract on the hidden slot.
  */
 
 import { describe, expect, it, vi } from 'vitest';
 import TestRenderer, { act } from 'react-test-renderer';
-import { resolveDropIndex, default as SongDropList } from './SongDropList';
+import SongDropList from './SongDropList';
 import type { TurnSong } from '../game/turnEngine';
 
 const songs: TurnSong[] = [
@@ -21,43 +20,6 @@ const songs: TurnSong[] = [
   { name: 'Older Song', releaseYear: '1994' },
   { name: 'Newer Song', releaseYear: '2010' },
 ];
-
-describe('resolveDropIndex (S02-T03)', () => {
-  const rects = [
-    { index: 0, top: 0, bottom: 10 },
-    { index: 1, top: 10, bottom: 20 },
-    { index: 2, top: 20, bottom: 30 },
-    { index: 3, top: 30, bottom: 40 },
-  ];
-
-  it('targets the first gap whose midpoint the pointer has not passed', () => {
-    // Above the first midpoint (5) → insert at 0.
-    expect(resolveDropIndex(rects, -5)).toBe(0);
-    expect(resolveDropIndex(rects, 4)).toBe(0);
-    // Below gap0's midpoint but above gap1's (15) → insert at 1.
-    expect(resolveDropIndex(rects, 6)).toBe(1);
-    expect(resolveDropIndex(rects, 15)).toBe(1); // exactly on a midpoint → earlier target wins
-    // Between gap1 and gap2 midpoints → 2.
-    expect(resolveDropIndex(rects, 16)).toBe(2);
-    // Past the last midpoint → after the final row.
-    expect(resolveDropIndex(rects, 21)).toBe(2); // inside gap2's span, below its midpoint
-    expect(resolveDropIndex(rects, 36)).toBe(3);
-    expect(resolveDropIndex(rects, 1000)).toBe(3);
-  });
-
-  it('falls back to index 0 when there are no drop targets', () => {
-    expect(resolveDropIndex([], 123)).toBe(0);
-  });
-
-  it('respects explicit index ordering even when rects arrive unordered', () => {
-    const shuffled = [rects[3], rects[0], rects[2], rects[1]];
-    // resolveDropIndex assumes callers pass index-ordered rects (the
-    // component sorts them); with shuffled input the first unpassed
-    // target by array order wins — pin that the ordered contract holds.
-    const ordered = [...shuffled].sort((a, b) => a.index - b.index);
-    expect(resolveDropIndex(ordered, 18)).toBe(2);
-  });
-});
 
 function findHiddenSlot(root: TestRenderer.ReactTestRenderer) {
   const handle = root.root.findAll((n) =>
@@ -75,14 +37,43 @@ function findRow(root: TestRenderer.ReactTestRenderer, title: string) {
   return row!;
 }
 
-describe('SongDropList game rows (M008 / S02-T2)', () => {
+function glyphButton(slot: TestRenderer.ReactTestInstance, glyph: '▲' | '▼' | '✓') {
+  const btn = slot.findAll((n) => n.type === 'button').find((n) => {
+    const text = (n.children as unknown[]).map((c) => {
+      const inst = c as TestRenderer.ReactTestInstance;
+      return typeof inst === 'string' ? inst : inst.children?.join('') ?? '';
+    }).join('');
+    return text === glyph;
+  });
+  expect(btn).toBeDefined();
+  return btn!;
+}
+
+function clickGlyph(slot: TestRenderer.ReactTestInstance, glyph: '▲' | '▼' | '✓'): void {
+  act(() => {
+    (glyphButton(slot, glyph).props as { onClick: (e: unknown) => void }).onClick({});
+  });
+}
+
+/** Splice order of the list: 'hidden' marker or a song name, in DOM order. */
+function listOrder(root: TestRenderer.ReactTestRenderer): string[] {
+  const list = root.root.findAll((n) =>
+    String((n.props as { className?: string }).className ?? '').includes('song-drop-list'))[0];
+  expect(list).toBeDefined();
+  return list.children.map((child) => {
+    const inst = child as TestRenderer.ReactTestInstance;
+    if ('data-hidden-id' in (inst.props as Record<string, unknown>)) return 'hidden';
+    return (inst.findByProps({ className: 'track-title' }).children as string[]).join('');
+  });
+}
+
+describe('SongDropList game rows (M008 / S02-T2, unchanged layout)', () => {
   it('rows are year-first with no ordinal index', () => {
     const root = TestRenderer.create(
       <SongDropList songs={songs} hiddenId={null} onPlace={vi.fn()} />,
     );
     const rows = root.root.findAll((n) => (n.props.className ?? '').includes('game-list-row'));
     expect(rows).toHaveLength(3);
-    // No ordinal numbering anywhere in the rows.
     expect(root.root.findAll((n) => (n.props.className ?? '') === 'track-index')).toHaveLength(0);
     for (const row of rows) {
       const first = row.children[0] as TestRenderer.ReactTestInstance;
@@ -132,109 +123,177 @@ describe('SongDropList game rows (M008 / S02-T2)', () => {
     expect(ph.children).toEqual(['🎵']);
     expect(r1.findAll((n) => (n.props.className ?? '') === 'track-cover')).toHaveLength(0);
   });
-
-  it('hidden slot keeps zero metadata alongside the new row layout', () => {
-    const withCover: TurnSong[] = [
-      { name: 'With Cover', releaseYear: '2005', artist: 'Alpha', coverUrl: 'https://i/cover.jpg' },
-    ];
-    const root = TestRenderer.create(
-      <SongDropList songs={withCover} hiddenId="turn:0:0:1" onPlace={vi.fn()} />,
-    );
-    const handle = findHiddenSlot(root);
-    expect(handle.children).toHaveLength(1);
-    const propKeys = Object.keys(handle.props).filter((k) => !k.startsWith('__'));
-    expect(propKeys.join(',')).not.toMatch(/title|artist|year/i);
-  });
 });
 
-describe('SongDropList rendering and interaction (S02-T03)', () => {
-  it('renders n+1 insertion gaps around the rows, with data-drop-index', () => {
+describe('SongDropList button-based placement (M010 / S01-T01)', () => {
+  it('candidate starts at the top: the hidden slot renders before row 0', () => {
     const root = TestRenderer.create(
       <SongDropList songs={songs} hiddenId="turn:0:0:1" onPlace={vi.fn()} />,
     );
-    const gaps = root.root.findAll(
-      (n) => n.props['data-drop-index'] !== undefined,
-    );
-    expect(gaps.map((g) => g.props['data-drop-index'])).toEqual([0, 1, 2, 3]);
-    // Rows keep the playlist track-list styling.
-    const rows = root.root.findAll((n) => (n.props.className ?? '').includes('game-list-row'));
-    expect(rows).toHaveLength(3);
+    expect(listOrder(root)).toEqual(['hidden', 'Start Card Song', 'Older Song', 'Newer Song']);
   });
 
-  it('renders the hidden slot as a focusable drag handle with zero song metadata', () => {
-    const root = TestRenderer.create(
-      <SongDropList songs={songs} hiddenId="turn:0:0:1" onPlace={vi.fn()} />,
-    );
-    const handle = findHiddenSlot(root);
-    expect(handle.props.className).toContain('game-hidden-slot');
-    expect(handle.props.className).toContain('game-drag-handle');
-    expect(handle.props.role).toBe('button');
-    expect(handle.props.tabIndex).toBe(0);
-    expect(handle.props['aria-label']).toContain('drag to place');
-    // Zero metadata: the only rendered child is the ? glyph span.
-    expect(handle.children).toHaveLength(1);
-    const glyph = handle.children[0] as TestRenderer.ReactTestInstance;
-    expect(glyph.props.className).toBe('game-hidden-glyph');
-    expect(glyph.children).toEqual(['?']);
-    const propKeys = Object.keys(handle.props).filter((k) => !k.startsWith('__'));
-    expect(propKeys.join(',')).not.toMatch(/title|artist|year/i);
-  });
-
-  it('omits the hidden slot when hiddenId is null (no drop awaited)', () => {
+  it('renders no hidden slot when hiddenId is null (no placement awaited)', () => {
     const root = TestRenderer.create(
       <SongDropList songs={songs} hiddenId={null} onPlace={vi.fn()} />,
     );
     expect(
       root.root.findAll((n) => 'data-hidden-id' in (n.props as Record<string, unknown>)),
     ).toHaveLength(0);
+    expect(listOrder(root)).toEqual(['Start Card Song', 'Older Song', 'Newer Song']);
   });
 
-  it('keyboard fallback: Enter places at the default index; arrows move the target', () => {
-    const onPlace = vi.fn();
-    let root: TestRenderer.ReactTestRenderer;
-    act(() => {
-      root = TestRenderer.create(
-        <SongDropList songs={songs} hiddenId="h" onPlace={onPlace} keyboardDefaultIndex={1} />,
-      );
-    });
-    const handle = findHiddenSlot(root!);
-
-    // ArrowUp/ArrowDown adjust the candidate; Enter commits it.
-    act(() => {
-      handle.props.onKeyDown({ key: 'ArrowUp', preventDefault: () => {} } as unknown as React.KeyboardEvent);
-    });
-    act(() => {
-      handle.props.onKeyDown({ key: 'Enter', preventDefault: () => {} } as unknown as React.KeyboardEvent);
-    });
-    expect(onPlace).toHaveBeenCalledWith(0); // default 1, ArrowUp → 0
-
-    // Without arrows, Enter uses the default index directly.
-    onPlace.mockClear();
-    act(() => {
-      root = TestRenderer.create(
-        <SongDropList songs={songs} hiddenId="h" onPlace={onPlace} keyboardDefaultIndex={1} />,
-      );
-    });
-    const h2 = findHiddenSlot(root!);
-    act(() => {
-      h2.props.onKeyDown({ key: ' ', preventDefault: () => {} } as unknown as React.KeyboardEvent);
-    });
-    expect(onPlace).toHaveBeenCalledWith(1);
+  it('▼ relocates the box down one row at a time', () => {
+    const root = TestRenderer.create(
+      <SongDropList songs={songs} hiddenId="h" onPlace={vi.fn()} />,
+    );
+    clickGlyph(findHiddenSlot(root), '▼');
+    expect(listOrder(root)).toEqual(['Start Card Song', 'hidden', 'Older Song', 'Newer Song']);
+    clickGlyph(findHiddenSlot(root), '▼');
+    expect(listOrder(root)).toEqual(['Start Card Song', 'Older Song', 'hidden', 'Newer Song']);
   });
 
-  it('keyboard fallback clamps within [0, list length]', () => {
+  it('▲ relocates the box back up', () => {
+    const root = TestRenderer.create(
+      <SongDropList songs={songs} hiddenId="h" onPlace={vi.fn()} />,
+    );
+    clickGlyph(findHiddenSlot(root), '▼');
+    clickGlyph(findHiddenSlot(root), '▼');
+    clickGlyph(findHiddenSlot(root), '▲');
+    expect(listOrder(root)).toEqual(['Start Card Song', 'hidden', 'Older Song', 'Newer Song']);
+  });
+
+  it('the hidden slot can reach the bottom (after the final row)', () => {
+    const root = TestRenderer.create(
+      <SongDropList songs={songs} hiddenId="h" onPlace={vi.fn()} />,
+    );
+    const slot = findHiddenSlot(root);
+    clickGlyph(slot, '▼');
+    clickGlyph(slot, '▼');
+    clickGlyph(slot, '▼');
+    expect(listOrder(root)).toEqual(['Start Card Song', 'Older Song', 'Newer Song', 'hidden']);
+  });
+
+  it('▲ is aria-disabled (but enabled) at the top; ▼ aria-disabled (but enabled) at the bottom', () => {
+    const root = TestRenderer.create(
+      <SongDropList songs={songs} hiddenId="h" onPlace={vi.fn()} />,
+    );
+    const up = glyphButton(findHiddenSlot(root), '▲');
+    const down = glyphButton(findHiddenSlot(root), '▼');
+    expect(up.props['aria-disabled']).toBe(true);
+    expect(up.props.disabled).toBeUndefined(); // NOT disabled — stays focusable
+    expect(down.props['aria-disabled']).toBe(false);
+
+    const slot = findHiddenSlot(root);
+    clickGlyph(slot, '▼');
+    clickGlyph(slot, '▼');
+    clickGlyph(slot, '▼'); // now at the bottom
+    const bottom = findHiddenSlot(root);
+    expect(glyphButton(bottom, '▲').props['aria-disabled']).toBe(false);
+    expect(glyphButton(bottom, '▼').props['aria-disabled']).toBe(true);
+    expect(glyphButton(bottom, '▼').props.disabled).toBeUndefined();
+  });
+
+  it('▲ at the top does not move the box; ▼ at the bottom does not move it', () => {
+    const root = TestRenderer.create(
+      <SongDropList songs={songs} hiddenId="h" onPlace={vi.fn()} />,
+    );
+    clickGlyph(findHiddenSlot(root), '▲');
+    expect(listOrder(root)[0]).toBe('hidden');
+    const slot = findHiddenSlot(root);
+    clickGlyph(slot, '▼');
+    clickGlyph(slot, '▼');
+    clickGlyph(slot, '▼');
+    clickGlyph(slot, '▼'); // already at bottom
+    expect(listOrder(root)[3]).toBe('hidden');
+  });
+
+  it('✓ fires onPlace with the current candidate index', () => {
     const onPlace = vi.fn();
-    let root: TestRenderer.ReactTestRenderer;
+    const root = TestRenderer.create(
+      <SongDropList songs={songs} hiddenId="h" onPlace={onPlace} />,
+    );
+    clickGlyph(findHiddenSlot(root), '✓');
+    expect(onPlace).toHaveBeenCalledWith(0);
+
+    clickGlyph(findHiddenSlot(root), '▼');
+    clickGlyph(findHiddenSlot(root), '▼');
+    clickGlyph(findHiddenSlot(root), '✓');
+    expect(onPlace).toHaveBeenLastCalledWith(2);
+    expect(onPlace).toHaveBeenCalledTimes(2);
+  });
+
+  it('buttons carry accessible labels', () => {
+    const root = TestRenderer.create(
+      <SongDropList songs={songs} hiddenId="h" onPlace={vi.fn()} />,
+    );
+    const slot = findHiddenSlot(root);
+    expect(glyphButton(slot, '▲').props['aria-label']).toBe('Move hidden song up one position');
+    expect(glyphButton(slot, '▼').props['aria-label']).toBe('Move hidden song down one position');
+    expect(glyphButton(slot, '✓').props['aria-label']).toContain('Place hidden song');
+  });
+
+  it('resets to the top when hiddenId changes (StrictMode-safe derivation, MEM042)', () => {
+    const onPlace = vi.fn();
+    let root!: TestRenderer.ReactTestRenderer;
     act(() => {
-      root = TestRenderer.create(<SongDropList songs={songs} hiddenId="h" onPlace={onPlace} />);
+      root = TestRenderer.create(
+        <SongDropList songs={songs} hiddenId="h1" onPlace={onPlace} />,
+      );
     });
-    const handle = findHiddenSlot(root!);
-    // Default is songs.length (3); ArrowDown twice should clamp at 3.
+    clickGlyph(findHiddenSlot(root), '▼');
+    clickGlyph(findHiddenSlot(root), '▼');
+    expect(listOrder(root)[2]).toBe('hidden');
+
+    // A new hidden song (next turn) always starts at the top — the reset
+    // is derived from hiddenId during render, not a lazy initializer.
     act(() => {
-      handle.props.onKeyDown({ key: 'ArrowDown', preventDefault: () => {} } as unknown as React.KeyboardEvent);
-      handle.props.onKeyDown({ key: 'ArrowDown', preventDefault: () => {} } as unknown as React.KeyboardEvent);
-      handle.props.onKeyDown({ key: 'Enter', preventDefault: () => {} } as unknown as React.KeyboardEvent);
+      root.update(<SongDropList songs={songs} hiddenId="h2" onPlace={onPlace} />);
     });
-    expect(onPlace).toHaveBeenCalledWith(3);
+    expect(listOrder(root)[0]).toBe('hidden');
+    clickGlyph(findHiddenSlot(root), '✓');
+    expect(onPlace).toHaveBeenCalledWith(0);
+  });
+
+  it('hidden slot keeps zero song metadata: ? glyph + opaque handle only (MEM092)', () => {
+    const withCover: TurnSong[] = [
+      { name: 'With Cover', releaseYear: '2005', artist: 'Alpha', coverUrl: 'https://i/cover.jpg' },
+    ];
+    const root = TestRenderer.create(
+      <SongDropList songs={withCover} hiddenId="turn:0:0:1" onPlace={vi.fn()} />,
+    );
+    const slot = findHiddenSlot(root);
+    // Zero metadata on the slot element itself: no title/artist/year props.
+    const propKeys = Object.keys(slot.props).filter((k) => !k.startsWith('__'));
+    expect(propKeys.join(',')).not.toMatch(/title|artist|year|cover/i);
+    expect(slot.props['data-hidden-id']).toBe('turn:0:0:1');
+    // The glyph is present; no song name/year/artist/cover anywhere in the slot.
+    expect(slot.findByProps({ className: 'game-hidden-glyph' }).children).toEqual(['?']);
+    // Every string rendered inside the slot (glyph, button labels, aria
+    // labels) — none may carry song metadata.
+    const slotStrings: string[] = [];
+    const collect = (n: TestRenderer.ReactTestInstance) => {
+      slotStrings.push(String(n.props['aria-label'] ?? ''));
+      for (const c of n.children) {
+        if (typeof c === 'string') slotStrings.push(c);
+        else collect(c as TestRenderer.ReactTestInstance);
+      }
+    };
+    collect(slot);
+    const slotText = slotStrings.join(' ');
+    expect(slotText).not.toContain('With Cover');
+    expect(slotText).not.toContain('2005');
+    expect(slotText).not.toContain('Alpha');
+    expect(slotText).not.toContain('i/cover.jpg');
+    // The slot subtree contains no img (no cover art leak).
+    expect(slot.findAll((n) => n.type === 'img')).toHaveLength(0);
+    // No drag-era attributes survive.
+    expect(slot.props['aria-grabbed']).toBeUndefined();
+    expect(slot.props.role).toBeUndefined();
+    // No insertion gaps / drag handles remain.
+    expect(root.root.findAll((n) => n.props['data-drop-index'] !== undefined)).toHaveLength(0);
+    expect(root.root.findAll((n) =>
+      String((n.props as { className?: string }).className ?? '').includes('game-drag-handle'),
+    )).toHaveLength(0);
   });
 });

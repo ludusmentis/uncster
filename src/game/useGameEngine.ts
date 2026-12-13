@@ -172,7 +172,15 @@ function init(deck: TurnSong[], injectedConfig: GameConfig | null | undefined): 
     deck,
     config.songsToWin,
   );
-  const state = advance(resumed ?? base);
+  // A fresh game opens on the next-player interstitial for the first player
+  // (MEM105: the interstitial precedes EVERY turn, including the first) —
+  // the first turn's start card + hidden draw only happen after its Continue.
+  // A resumed snapshot passes through advance() untouched: resumed games keep
+  // their persisted phase ('next-player' included — the interstitial survives
+  // a refresh).
+  const state = resumed
+    ? advance(resumed)
+    : { ...base, phase: 'next-player' as const };
   saveGameState(config.playlistId, config, state);
   return { status: 'playing', config, state };
 }
@@ -193,8 +201,28 @@ function reducer(prev: EngineState, action: EngineAction): EngineState {
       break;
     }
     case 'continue': {
-      if (prev.state.phase !== 'reveal-success' && prev.state.phase !== 'reveal-fail') return prev;
-      next = advance(resolveTurn(prev.state));
+      if (prev.state.phase === 'reveal-success' || prev.state.phase === 'reveal-fail') {
+        // Resolve the reveal: lands in 'player-won' on a win (M010/S04 — the
+        // persisted winner splash), else 'next-player'. No advance() here: a
+        // splash/interstitial must not auto-start the next turn's audio.
+        next = resolveTurn(prev.state);
+      } else if (prev.state.phase === 'player-won') {
+        // Winner-splash Continue (M010/S04): the podium once every player has
+        // won (finished=true drops the snapshot), otherwise the next-player
+        // interstitial reusing the rotation index resolveTurn already
+        // advanced — no resolveTurn re-run. Phase-guarded, so a second click
+        // while the splash is gone is a no-op.
+        next = prev.state.winners.length === prev.state.players.length
+          ? { ...prev.state, phase: 'game-over', finished: true }
+          : { ...prev.state, phase: 'next-player' };
+      } else if (prev.state.phase === 'next-player') {
+        // Interstitial Continue: start the announced turn. advance() has no
+        // 'next-player' guard, so re-enter it from 'start-card' via a pure
+        // clone; a second click while awaiting-drop is a guarded no-op.
+        next = advance({ ...prev.state, phase: 'start-card' });
+      } else {
+        return prev;
+      }
       break;
     }
     default:
@@ -254,7 +282,12 @@ export function useGameEngine(
   const hiddenSong = turnState?.hiddenSong ?? null;
   useEffect(() => {
     if (!playback || !turnState) return;
-    if (phase === 'reveal-success' || phase === 'reveal-fail' || phase === 'game-over') {
+    if (
+      phase === 'reveal-success'
+      || phase === 'reveal-fail'
+      || phase === 'player-won' // M010/S04: audio paused under the winner splash
+      || phase === 'game-over'
+    ) {
       playedRef.current = null;
       playback.pause();
       return;

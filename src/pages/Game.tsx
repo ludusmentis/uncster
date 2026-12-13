@@ -30,6 +30,8 @@ import type { PodiumEntry, TurnPlaybackController } from '../game/useGameEngine'
 import { useGameEngine } from '../game/useGameEngine';
 import SongDropList from '../components/SongDropList';
 import TurnResultOverlay from '../components/TurnResultOverlay';
+import NextPlayerSplash from '../components/NextPlayerSplash';
+import WinnerSplash from '../components/WinnerSplash';
 import PodiumSummary from '../components/PodiumSummary';
 import type { TurnSong } from '../game/turnEngine';
 
@@ -185,6 +187,18 @@ function TurnBoard({ deck, config }: { deck: TurnSong[]; config: GameConfig }): 
   const player = engine.currentPlayer;
   const awaitingDrop = engine.phase === 'awaiting-drop' && engine.hidden !== null;
 
+  // Winner-splash name (M010 / S04-T02): the just-won player is the last
+  // winners entry; the podium (winners in win order, fully populated each
+  // render) carries the display name. During 'player-won' currentPlayer is
+  // the NEXT player (or the winner on the final win), so the board heading
+  // must not be reused as the winner name.
+  const winnerId =
+    engine.phase === 'player-won' && engine.winners.length > 0
+      ? engine.winners[engine.winners.length - 1]
+      : null;
+  const winnerName =
+    winnerId !== null ? engine.podium.find((p) => p.id === winnerId)?.name ?? null : null;
+
   return (
     <section className="game-board" aria-label={`Turn: ${player.name}`}>
       <h2 className="game-player-name">{player.name}&apos;s turn</h2>
@@ -192,8 +206,17 @@ function TurnBoard({ deck, config }: { deck: TurnSong[]; config: GameConfig }): 
         songs={engine.list}
         hiddenId={awaitingDrop ? engine.hidden!.id : null}
         onPlace={engine.place}
-        keyboardDefaultIndex={1}
       />
+      {engine.phase === 'next-player' && (
+        <NextPlayerSplash playerName={player.name} onContinue={engine.continueTurn} />
+      )}
+      {engine.phase === 'player-won' && winnerName !== null && (
+        <WinnerSplash
+          playerName={winnerName}
+          songsToWin={config.songsToWin}
+          onContinue={engine.continueTurn}
+        />
+      )}
       {engine.outcome !== null && (
         <TurnResultOverlay outcome={engine.outcome} onContinue={engine.continueTurn} />
       )}

@@ -55,29 +55,47 @@ describe('Game view (S02-T02)', () => {
     vi.resetModules();
   });
 
-  it('renders the current player turn board with the start card and ? box', async () => {
+  it('opens on the next-player interstitial; its Continue renders the start card and ? box', async () => {
     const Game = await fresh(true);
-    const html = renderToString(<Game deck={deck} />);
-    // Player name above their list (React inserts a comment node and
-    // HTML-escapes the apostrophe between the two text segments).
-    expect(html).toMatch(/Orlo(<!-- -->)?&#x27;s turn/);
-    expect(html).toContain('game-player-name');
+    const root = TestRenderer.create(<Game deck={deck} />);
+    // M010: the game opens on the interstitial announcing the first player.
+    expect(allText(root.toJSON())).toContain('Next Player: Orlo');
+    expect(root.root.findAll((n) => n.props.role === 'alertdialog')).toHaveLength(1);
+    // The interstitial's Continue starts Orlo's turn.
+    act(() => {
+      const btn = findFirst(root, (n) => typeof (n.props as { onClick?: unknown }).onClick === 'function'
+        && String((n.props as { className?: string }).className ?? '').includes('btn'));
+      (btn.props as { onClick: (e: unknown) => void }).onClick({});
+    });
+    const json = JSON.stringify(root.toJSON());
+    // Player name above their list (JSON.stringify escapes the apostrophe,
+    // so assert on the aria-label + class instead of the literal text).
+    expect(json).toContain('Turn: Orlo');
+    expect(json).toContain('game-player-name');
     // Start card (first drawn song) is in the list with track-row styling.
-    expect(html).toContain('Start Card Song');
-    expect(html).toContain('track-item');
-    // Hidden song as a pulsating ? box at position 1 (opaque handle only).
-    expect(html).toContain('game-hidden-slot');
-    expect(html).toContain('game-hidden-glyph');
-    expect(html).toContain('?');
+    expect(json).toContain('Start Card Song');
+    expect(json).toContain('track-item');
+    // Hidden song as a pulsating ? box at the top of the list (position 0),
+    // with ▲/▼/✓ placement buttons (opaque handle only).
+    expect(json).toContain('game-hidden-slot');
+    expect(json).toContain('game-hidden-glyph');
+    expect(json).toContain('?');
   });
 
   it('leaks ZERO hidden-song metadata in the DOM', async () => {
     const Game = await fresh(true);
-    const html = renderToString(<Game deck={deck} />);
-    expect(html).not.toContain('Hidden Song XYZ');
-    expect(html).not.toContain('1999');
+    const root = TestRenderer.create(<Game deck={deck} />);
+    act(() => {
+      const btn = findFirst(root, (n) => typeof (n.props as { onClick?: unknown }).onClick === 'function'
+        && String((n.props as { className?: string }).className ?? '').includes('btn'));
+      (btn.props as { onClick: (e: unknown) => void }).onClick({});
+    });
+    const json = JSON.stringify(root.toJSON());
+    expect(json).not.toContain('Hidden Song XYZ');
+    expect(json).not.toContain('1999');
     // The slot exposes only the opaque handle id.
-    expect(html).toMatch(/data-hidden-id="turn:0:0:\d+"/);
+    expect(json).toContain('data-hidden-id');
+    expect(json).toContain('turn:0:0:');
   });
 
   it('renders the friendly fallback with no pending config', async () => {
@@ -110,13 +128,22 @@ function findFirst(
   return found[0];
 }
 
-function pressKey(node: TestRenderer.ReactTestInstance, key: string): void {
+/** Click the ▲/▼/✓ button inside the hidden slot by glyph. */
+function clickGlyph(root: TestRenderer.ReactTestRenderer, glyph: '▲' | '▼' | '✓'): void {
+  const hidden = findFirst(root, (n) => 'data-hidden-id' in (n.props as Record<string, unknown>));
+  const btn = hidden.findAll((n) => n.type === 'button')
+    .find((n) => allText(n) === glyph);
+  expect(btn).toBeDefined();
   act(() => {
-    (node.props as { onKeyDown: (e: { key: string; preventDefault: () => void }) => void }).onKeyDown({
-      key,
-      preventDefault: () => {},
-    });
+    (btn!.props as { onClick: (e: unknown) => void }).onClick({});
   });
+}
+
+/** Place the hidden song at `index`: the candidate starts at 0 (top),
+ *  so tap ▼ (index) times, then ✓. */
+function placeAt(root: TestRenderer.ReactTestRenderer, index: number): void {
+  for (let i = 0; i < index; i += 1) clickGlyph(root, '▼');
+  clickGlyph(root, '✓');
 }
 
 /** Concatenated text content (children joined) — immune to JSON splitting. */
@@ -134,19 +161,33 @@ describe('Game outcome overlays and Continue rotation (S02-T04)', () => {
     vi.resetModules();
   });
 
-  it('renders no overlay while awaiting a drop', async () => {
+  it('renders no outcome overlay while awaiting a drop', async () => {
     const Game = await fresh(true);
     const root = TestRenderer.create(<Game deck={deck} />);
+    // M010: the mount lands in the next-player interstitial (splash = 1
+    // alertdialog); its Continue starts the turn with NO overlay.
+    act(() => {
+      const btn = findFirst(root, (n) => typeof (n.props as { onClick?: unknown }).onClick === 'function'
+        && String((n.props as { className?: string }).className ?? '').includes('btn'));
+      (btn.props as { onClick: (e: unknown) => void }).onClick({});
+    });
     expect(root.root.findAll((n) => n.props.role === 'alertdialog')).toHaveLength(0);
   });
 
   it('wrong drop shows the fail overlay revealing correct position and year; Continue rotates to the next player', async () => {
     const Game = await fresh(true);
     const root = TestRenderer.create(<Game deck={deck} />);
+    // M010: the interstitial's Continue starts Orlo's turn.
+    act(() => {
+      const btn = findFirst(root, (n) => typeof (n.props as { onClick?: unknown }).onClick === 'function'
+        && String((n.props as { className?: string }).className ?? '').includes('btn'));
+      (btn.props as { onClick: (e: unknown) => void }).onClick({});
+    });
     // Orlo's list: [Start Card Song 2001]; hidden: Hidden Song XYZ (1999).
     // Placing at index 1 (after 2001) is wrong — 1999 belongs before it.
-    const handle = findFirst(root, (n) => 'data-hidden-id' in (n.props as Record<string, unknown>));
-    pressKey(handle, 'Enter'); // keyboard default index 1 → wrong drop
+    // Button-based placement: the candidate starts at the top (index 0);
+    // ▼ once moves it to index 1, then ✓ submits → wrong drop.
+    placeAt(root, 1);
     const text = JSON.stringify(root.toJSON());
     expect(text).toContain('Wrong!');
     expect(text).toContain('Hidden Song XYZ');
@@ -167,6 +208,16 @@ describe('Game outcome overlays and Continue rotation (S02-T04)', () => {
     );
     act(() => {
       (continueBtn.props as { onClick: (e: unknown) => void }).onClick({});
+    });
+    // M010: the reveal's Continue lands in the next-player interstitial.
+    const interstitial = JSON.stringify(root.toJSON());
+    expect(interstitial).toContain('Next Player: Zeta');
+    expect(root.root.findAll((n) => n.props.role === 'alertdialog')).toHaveLength(1);
+    // The interstitial's own Continue starts Zeta's turn (no overlay).
+    act(() => {
+      const btn = findFirst(root, (n) => typeof (n.props as { onClick?: unknown }).onClick === 'function'
+        && String((n.props as { className?: string }).className ?? '').includes('btn'));
+      (btn.props as { onClick: (e: unknown) => void }).onClick({});
     });
     const after = JSON.stringify(root.toJSON());
     expect(allText(root.toJSON())).toContain("Zeta's turn");
@@ -190,8 +241,14 @@ describe('Game outcome overlays and Continue rotation (S02-T04)', () => {
       { name: 'Solo Filler', releaseYear: '1994' },
     ];
     const root = TestRenderer.create(<Game deck={soloDeck} />);
-    const handle = findFirst(root, (n) => 'data-hidden-id' in (n.props as Record<string, unknown>));
-    pressKey(handle, 'Enter'); // default index 1 → chronologically correct
+    // M010: the interstitial's Continue starts the solo player's turn.
+    act(() => {
+      const btn = findFirst(root, (n) => typeof (n.props as { onClick?: unknown }).onClick === 'function'
+        && String((n.props as { className?: string }).className ?? '').includes('btn'));
+      (btn.props as { onClick: (e: unknown) => void }).onClick({});
+    });
+    // Candidate starts at the top; ▼ once → index 1 (after 2001) → correct.
+    placeAt(root, 1);
     const text = JSON.stringify(root.toJSON());
     expect(text).toContain('Correct!');
     expect(text).toContain('Solo Hidden');
@@ -200,15 +257,22 @@ describe('Game outcome overlays and Continue rotation (S02-T04)', () => {
     expect(text.match(/Solo Start/g)?.length).toBe(1);
     expect(text.match(/Solo Hidden/g)?.length).toBe(2);
 
-    // Continue: the solo player wins (2 >= 1) → every player has won → game over.
+    // Continue: the solo player wins (2 >= 1) → M010/S04: the reveal's
+    // Continue lands in the persisted player-won splash first; its Continue
+    // (every player has won) reaches game over.
     const continueBtn = findFirst(
       root,
       (n) => typeof (n.props as { onClick?: unknown }).onClick === 'function'
         && String((n.props as { className?: string }).className ?? '').includes('btn'),
     );
-    act(() => {
-      (continueBtn.props as { onClick: (e: unknown) => void }).onClick({});
-    });
+    const revealContinue = (continueBtn.props as { onClick: (e: unknown) => void }).onClick;
+    const clickContinue = () => {
+      act(() => {
+        revealContinue({});
+      });
+    };
+    clickContinue(); // reveal → player-won splash (no splash UI until S04-T02)
+    clickContinue(); // splash → game over
     const after = JSON.stringify(root.toJSON());
     expect(after).toContain('Game over');
     expect(after).not.toContain("Solo's turn");
@@ -263,8 +327,10 @@ function seedMidTurnSnapshot(): void {
   state = startTurn(state); // Orlo's start card dealt
   state = drawHidden(state); // Orlo's hidden song drawn
   state = drop(state, 0); // correct drop → Orlo keeps the song
-  state = resolveTurn(state); // rotate to Zeta, phase start-card
-  state = startTurn(state); // Zeta's start card dealt
+  state = resolveTurn(state); // rotate to Zeta → 'next-player' interstitial (M010)
+  // Emulate the interstitial's Continue in pure engine terms: re-enter the
+  // turn start from 'start-card' (the same seam useGameEngine's reducer uses).
+  state = startTurn({ ...state, phase: 'start-card' }); // Zeta's start card dealt
   state = drawHidden(state); // Zeta's hidden song drawn → awaiting-drop
   saveGameState(RESUME_CONFIG.playlistId, RESUME_CONFIG, state);
 }
@@ -276,7 +342,7 @@ describe('Game bare /game refresh-resume path (S03-T02)', () => {
     (globalThis as Record<string, unknown>).localStorage = undefined;
   });
 
-  it('resumes the persisted mid-turn snapshot without fetching: same player, same ? box at position 1, same lists', async () => {
+  it('resumes the persisted mid-turn snapshot without fetching: same player, same ? box at the top, same lists', async () => {
     vi.resetModules();
     const storage = new MemoryLocalStorage();
     (globalThis as Record<string, unknown>).localStorage = storage;
@@ -294,7 +360,7 @@ describe('Game bare /game refresh-resume path (S03-T02)', () => {
     expect(html).toMatch(/Zeta(<!-- -->)?&#x27;s turn/);
     // Zeta's start card (drawn pre-refresh) is in the list.
     expect(html).toContain('track-item');
-    // The hidden song renders as the ? box at position 1 — ZERO metadata in the DOM:
+    // The hidden song renders as the ? box at the top of the list — ZERO metadata in the DOM:
     // Zeta's hidden song this turn is 'Deck Song D' (1985) — it must not appear,
     // while her start card 'Deck Song C' (drawn pre-refresh) does.
     expect(html).toContain('game-hidden-slot');
@@ -508,6 +574,15 @@ describe('Game per-turn playback wiring (S04-T2)', () => {
     // Turn start → awaiting-drop: one playTrack with the canonical
     // (linked_from-aware) URI on the provider's device id.
     await act(async () => {});
+    // M010: the interstitial's Continue starts the first turn → playTrack.
+    const firstBtn = findFirst(
+      renderer,
+      (n) => typeof (n.props as { onClick?: unknown }).onClick === 'function'
+        && String((n.props as { className?: string }).className ?? '').includes('btn'),
+    );
+    await act(async () => {
+      (firstBtn.props as { onClick: (e: unknown) => void }).onClick({});
+    });
     expect(playTrackMock).toHaveBeenCalledTimes(1);
     expect(playTrackMock).toHaveBeenCalledWith('spotify:track:pb-hidden-canonical', 'dev-1');
     expect(pb.state.togglePlay).not.toHaveBeenCalled();
@@ -529,12 +604,20 @@ describe('Game per-turn playback wiring (S04-T2)', () => {
       );
     });
     await act(async () => {});
+    // M010: the interstitial's Continue starts the first turn → playTrack.
+    const startBtn = findFirst(
+      renderer,
+      (n) => typeof (n.props as { onClick?: unknown }).onClick === 'function'
+        && String((n.props as { className?: string }).className ?? '').includes('btn'),
+    );
+    await act(async () => {
+      (startBtn.props as { onClick: (e: unknown) => void }).onClick({});
+    });
     expect(playTrackMock).toHaveBeenCalledTimes(1);
 
     // WRONG drop (1999 placed after 2001): pause() fires — never togglePlay,
     // so a track that already ended naturally cannot restart under the overlay.
-    const handle = findFirst(renderer, (n) => 'data-hidden-id' in (n.props as Record<string, unknown>));
-    pressKey(handle, 'Enter'); // default index 1 → wrong
+    placeAt(renderer, 1); // candidate 0 → ▼ once → index 1 (after 2001) → wrong
     expect(pb.state.pause).toHaveBeenCalledTimes(1);
     expect(pb.state.togglePlay).not.toHaveBeenCalled();
     expect(playTrackMock).toHaveBeenCalledTimes(1); // no replay on drop
@@ -549,6 +632,18 @@ describe('Game per-turn playback wiring (S04-T2)', () => {
     );
     await act(async () => {
       (continueBtn.props as { onClick: (e: unknown) => void }).onClick({});
+    });
+    expect(playTrackMock).toHaveBeenCalledTimes(1); // interstitial: no audio yet
+    // M010: the reveal's Continue lands in the next-player interstitial —
+    // no audio yet; the splash's own Continue starts Zeta's turn with a
+    // FRESH playTrack call (from the beginning, never resume-after-pause).
+    const splashBtn = findFirst(
+      renderer,
+      (n) => typeof (n.props as { onClick?: unknown }).onClick === 'function'
+        && String((n.props as { className?: string }).className ?? '').includes('btn'),
+    );
+    await act(async () => {
+      (splashBtn.props as { onClick: (e: unknown) => void }).onClick({});
     });
     expect(playTrackMock).toHaveBeenCalledTimes(2);
     // Zeta's hidden song is the 4th deck card (deck cycled past start+hidden).
@@ -571,12 +666,21 @@ describe('Game per-turn playback wiring (S04-T2)', () => {
       );
     });
     await act(async () => {});
+    // M010: the interstitial's Continue starts the first turn (no audio yet:
+    // device not ready).
+    const startBtn = findFirst(
+      renderer,
+      (n) => typeof (n.props as { onClick?: unknown }).onClick === 'function'
+        && String((n.props as { className?: string }).className ?? '').includes('btn'),
+    );
+    await act(async () => {
+      (startBtn.props as { onClick: (e: unknown) => void }).onClick({});
+    });
     // D013 log-and-wait: no playTrack call while not ready — and no click
     // queueing: the drop stays fully available.
     expect(playTrackMock).not.toHaveBeenCalled();
-    const handle = findFirst(renderer, (n) => 'data-hidden-id' in (n.props as Record<string, unknown>));
-    pressKey(handle, 'Enter');
-    expect(JSON.stringify(renderer.toJSON())).toContain('Wrong!'); // drop judged fine
+    placeAt(renderer, 1); // drop judged fine (wrong at index 1)
+    expect(JSON.stringify(renderer.toJSON())).toContain('Wrong!');
 
     // Continue to the next turn: device still not ready → still waiting.
     const continueBtn = findFirst(
@@ -586,6 +690,17 @@ describe('Game per-turn playback wiring (S04-T2)', () => {
     );
     await act(async () => {
       (continueBtn.props as { onClick: (e: unknown) => void }).onClick({});
+    });
+    expect(playTrackMock).not.toHaveBeenCalled();
+    // M010: the splash's Continue starts Zeta's turn — still not ready →
+    // still waiting (log-and-wait, no click queueing).
+    const splashBtn = findFirst(
+      renderer,
+      (n) => typeof (n.props as { onClick?: unknown }).onClick === 'function'
+        && String((n.props as { className?: string }).className ?? '').includes('btn'),
+    );
+    await act(async () => {
+      (splashBtn.props as { onClick: (e: unknown) => void }).onClick({});
     });
     expect(playTrackMock).not.toHaveBeenCalled();
 
@@ -621,11 +736,19 @@ describe('Game per-turn playback wiring (S04-T2)', () => {
       );
     });
     await act(async () => {});
+    // M010: the interstitial's Continue starts the first turn.
+    const startBtn = findFirst(
+      renderer,
+      (n) => typeof (n.props as { onClick?: unknown }).onClick === 'function'
+        && String((n.props as { className?: string }).className ?? '').includes('btn'),
+    );
+    await act(async () => {
+      (startBtn.props as { onClick: (e: unknown) => void }).onClick({});
+    });
     // Audio hint skipped — no playTrack attempt for an unplayable item.
     expect(playTrackMock).not.toHaveBeenCalled();
     // ...and the drop is still fully allowed (audio is a hint, never a gate).
-    const handle = findFirst(renderer, (n) => 'data-hidden-id' in (n.props as Record<string, unknown>));
-    pressKey(handle, 'Enter');
+    placeAt(renderer, 1);
     expect(JSON.stringify(renderer.toJSON())).toContain('Wrong!');
     renderer.unmount();
   });
@@ -645,9 +768,17 @@ describe('Game per-turn playback wiring (S04-T2)', () => {
       );
     });
     await act(async () => {});
+    // M010: the interstitial's Continue starts the first turn.
+    const startBtn = findFirst(
+      renderer,
+      (n) => typeof (n.props as { onClick?: unknown }).onClick === 'function'
+        && String((n.props as { className?: string }).className ?? '').includes('btn'),
+    );
+    await act(async () => {
+      (startBtn.props as { onClick: (e: unknown) => void }).onClick({});
+    });
     expect(playTrackMock).toHaveBeenCalledTimes(1); // attempted, failed
-    const handle = findFirst(renderer, (n) => 'data-hidden-id' in (n.props as Record<string, unknown>));
-    pressKey(handle, 'Enter');
+    placeAt(renderer, 1);
     expect(JSON.stringify(renderer.toJSON())).toContain('Wrong!'); // drop unaffected
     renderer.unmount();
   });
@@ -724,26 +855,41 @@ describe('Game game-over podium (S05-T02)', () => {
 
     const root = TestRenderer.create(<Game deck={podiumDeck} />);
     const dropDefault = () => {
-      const handle = findFirst(root, (n) => 'data-hidden-id' in (n.props as Record<string, unknown>));
-      pressKey(handle, 'Enter'); // keyboard default index 1 → correct
+      placeAt(root, 1); // candidate starts at top; ▼ once → index 1 → correct
     };
+    // The Continue button's onClick dispatches engine.continueTurn (stable
+    // callback), so the captured element stays usable across re-renders —
+    // needed because the winner splash phase (M010/S04) renders no button
+    // of its own until its UI lands in S04-T02.
+    const continueBtn = findFirst(
+      root,
+      (n) => typeof (n.props as { onClick?: unknown }).onClick === 'function'
+        && String((n.props as { className?: string }).className ?? '').includes('btn'),
+    );
+    // Capture the handler VALUE once: the element instance unmounts on the
+    // first Continue (winner splash renders no button of its own until
+    // S04-T02), but the closure only dispatches the stable engine callback.
+    const continueClick = (continueBtn.props as { onClick: (e: unknown) => void }).onClick;
     const continueTurn = () => {
-      const btn = findFirst(
-        root,
-        (n) => typeof (n.props as { onClick?: unknown }).onClick === 'function'
-          && String((n.props as { className?: string }).className ?? '').includes('btn'),
-      );
       act(() => {
-        (btn.props as { onClick: (e: unknown) => void }).onClick({});
+        continueClick({});
       });
     };
 
-    // Orlo drops correctly → wins (2 >= 2); Continue → Zeta's turn.
+    // M010: the interstitial's Continue starts Orlo's turn.
+    continueTurn();
+    // Orlo drops correctly → wins (2 >= 2); Continue → player-won splash.
     dropDefault();
     continueTurn();
+    // The splash's own Continue → next-player interstitial for Zeta.
+    continueTurn();
+    expect(allText(root.toJSON())).toContain('Next Player: Zeta');
+    // The interstitial's own Continue starts Zeta's turn.
+    continueTurn();
     expect(allText(root.toJSON())).toContain("Zeta's turn");
-    // Zeta drops correctly → wins → game over → podium renders.
+    // Zeta drops correctly → wins → final-win splash → game over → podium.
     dropDefault();
+    continueTurn();
     continueTurn();
 
     const json = JSON.stringify(root.toJSON());
@@ -787,6 +933,12 @@ describe('Game board enriched rows (S02-T3)', () => {
       { name: 'Hidden Next', releaseYear: '1990' },
     ];
     const root = TestRenderer.create(<Game deck={enrichedDeck} />);
+    // M010: the interstitial's Continue starts the turn (deals the start card).
+    act(() => {
+      const btn = findFirst(root, (n) => typeof (n.props as { onClick?: unknown }).onClick === 'function'
+        && String((n.props as { className?: string }).className ?? '').includes('btn'));
+      (btn.props as { onClick: (e: unknown) => void }).onClick({});
+    });
     const rows = root.root.findAll((n) =>
       String((n.props as { className?: string }).className ?? '').includes('game-list-row'),
     );
@@ -808,6 +960,12 @@ describe('Game board enriched rows (S02-T3)', () => {
       { name: 'Hidden Next', releaseYear: '2001' },
     ];
     const root = TestRenderer.create(<Game deck={noArtDeck} />);
+    // M010: the interstitial's Continue starts the turn (deals the start card).
+    act(() => {
+      const btn = findFirst(root, (n) => typeof (n.props as { onClick?: unknown }).onClick === 'function'
+        && String((n.props as { className?: string }).className ?? '').includes('btn'));
+      (btn.props as { onClick: (e: unknown) => void }).onClick({});
+    });
     const rows = root.root.findAll((n) =>
       String((n.props as { className?: string }).className ?? '').includes('game-list-row'),
     );

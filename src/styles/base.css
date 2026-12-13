@@ -974,28 +974,63 @@ p {
   }
 }
 
-/* ---- Game drag-and-drop (M007 / S02-T03) ---- */
+/* ---- Button-based hidden-song placement (M010 / S01-T01) ----
+   The ? box relocates itself within the list; ▲/▼/✓ sit on its right. */
 
-.game-drag-handle {
-  touch-action: none; /* shared-screen touch: pointer drag, not scroll */
-  cursor: grab;
-  user-select: none;
+.game-hidden-slot {
+  padding: var(--space-s);
 }
 
-.game-drag-handle:active {
-  cursor: grabbing;
+.game-hidden-body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-m);
 }
 
-.game-drop-gap {
-  min-height: var(--space-s);
-  border-radius: 6px;
-  transition: min-height 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
+.game-hidden-controls {
+  display: flex;
+  gap: var(--space-xs);
 }
 
-.game-drop-gap.drop-target-active {
-  min-height: 12px;
-  background-color: rgba(0, 229, 255, 0.18);
+.game-place-btn {
+  width: 2.25rem;
+  height: 2.25rem;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--neon-cyan);
+  border-radius: var(--radius-small);
+  background: rgba(0, 229, 255, 0.08);
+  color: var(--text-primary);
+  font-size: var(--font-body);
+  cursor: pointer;
+}
+
+.game-place-btn:hover,
+.game-place-btn:focus-visible {
+  background: rgba(0, 229, 255, 0.18);
   box-shadow: 0 0 8px var(--neon-cyan);
+}
+
+/* aria-disabled (NOT disabled) at the move bounds — the button stays
+   focusable but reads as inert. */
+.game-place-btn[aria-disabled='true'] {
+  opacity: 0.35;
+  cursor: default;
+  box-shadow: none;
+}
+
+.game-place-btn--submit {
+  border-color: var(--neon-green);
+  color: var(--text-success);
+  background: rgba(57, 255, 20, 0.08);
+}
+
+.game-place-btn--submit:hover,
+.game-place-btn--submit:focus-visible {
+  background: rgba(57, 255, 20, 0.18);
+  box-shadow: 0 0 8px var(--neon-green);
 }
 
 /* ---- Turn result overlays (M007 / S02-T04) ---- */
@@ -1028,6 +1063,16 @@ p {
   box-shadow: 0 0 24px rgba(255, 0, 127, 0.3);
 }
 
+/* Winner splash (M010 / S04-T02): celebratory green glow variant. */
+.turn-result-overlay--winner {
+  border-color: var(--neon-green);
+  box-shadow: 0 0 32px rgba(57, 255, 20, 0.4);
+}
+
+.turn-result-overlay--winner .turn-result-heading {
+  color: var(--neon-green);
+}
+
 .turn-result-heading {
   font-size: var(--font-heading);
   color: var(--text-primary);
@@ -1049,8 +1094,36 @@ p {
   color: var(--text-primary);
 }
 
+/* Splash-sized cover art (M010 / S02-T01): larger than list rows,
+   mirroring the SongDropList cover/🎵-fallback pattern. */
+.turn-result-cover {
+  width: 112px;
+  height: 112px;
+  border-radius: var(--radius-small);
+  object-fit: cover;
+  display: block;
+}
+
+.turn-result-cover-placeholder {
+  width: 112px;
+  height: 112px;
+  border-radius: var(--radius-small);
+  background: rgba(29, 185, 84, 0.13);
+  border: 1px solid rgba(29, 185, 84, 0.53);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  font-size: 2.5rem;
+}
+
 .turn-result-title {
   font-size: var(--font-heading-small);
+}
+
+.turn-result-artist {
+  color: var(--text-muted);
+  font-size: var(--font-body-small);
 }
 
 .turn-result-year {

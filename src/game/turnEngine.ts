@@ -29,6 +29,8 @@ export type TurnPhase =
   | 'awaiting-drop' // hidden song drawn; player picks a drop position
   | 'reveal-success' // drop was chronologically correct
   | 'reveal-fail' // drop was wrong (or no drawable card); the song is lost
+  | 'player-won' // winner splash: a player just reached songsToWin (M010/S04)
+  | 'next-player' // interstitial announcing the next player before their turn starts
   | 'game-over'; // every player has won
 
 /** A deck song carrying its release year for drop judgment. */
@@ -196,9 +198,16 @@ export function drop(state: TurnState, dropIndex: number): TurnState {
  * Resolve the reveal (phase 'reveal-success' | 'reveal-fail'):
  * - On success, a win check runs: list length >= songsToWin makes the
  *   player a winner and removes them from the rotation.
- * - When every player has won, the game is over ('game-over').
+ * - On a win (non-final or final), the machine lands in 'player-won'
+ *   (M010/S04): the persisted winner splash phase. The rotation index is
+ *   already advanced past the just-won player so the splash's Continue can
+ *   reuse it; the UI layer's continue path decides the next phase
+ *   ('game-over' when every player has won, else 'next-player').
  * - Otherwise the rotation advances to the next active player in
- *   creation order and the next turn starts ('start-card').
+ *   creation order and the machine lands in 'next-player' (the persisted
+ *   interstitial phase announcing the next player; the next turn only
+ *   starts after the interstitial's Continue, via the UI layer calling
+ *   the startTurn path from 'start-card').
  */
 export function resolveTurn(state: TurnState): TurnState {
   if (state.phase !== 'reveal-success' && state.phase !== 'reveal-fail') {
@@ -209,15 +218,26 @@ export function resolveTurn(state: TurnState): TurnState {
   if (state.phase === 'reveal-success' && player.songs.length >= state.songsToWin) {
     winners = [...state.winners, player.id];
   }
-  if (winners.length === state.players.length) {
-    return { ...state, winners, hiddenSong: null, phase: 'game-over', finished: true };
-  }
+  // Both a non-final win and the final win land in the persisted winner
+  // splash phase ('player-won', M010/S04). The rotation index is advanced
+  // here once (nextActiveIndex returns `from` when nobody is active, i.e.
+  // the final win keeps the index stable) so the splash's Continue can
+  // branch to 'game-over' or 'next-player' without re-running resolveTurn.
   const currentIndex = nextActiveIndex(state.players, winners, state.currentIndex);
+  if (winners.length > state.winners.length) {
+    return {
+      ...state,
+      winners,
+      currentIndex,
+      hiddenSong: null,
+      phase: 'player-won',
+    };
+  }
   return {
     ...state,
     winners,
     currentIndex,
     hiddenSong: null,
-    phase: 'start-card',
+    phase: 'next-player',
   };
 }

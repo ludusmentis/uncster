@@ -46,7 +46,13 @@ export default function TurnResultOverlay({
         </h2>
         {song !== null && (
           <p className="turn-result-song">
+            {song.coverUrl ? (
+              <img src={song.coverUrl} alt="" className="turn-result-cover" />
+            ) : (
+              <span aria-hidden="true" className="turn-result-cover-placeholder">🎵</span>
+            )}
             <strong className="turn-result-title">{song.name}</strong>
+            <span className="turn-result-artist">{song.artist ?? '—'}</span>
             <span className="turn-result-year">{song.releaseYear ?? '—'}</span>
           </p>
         )}
