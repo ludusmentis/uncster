@@ -238,3 +238,19 @@ export function clearGameState(playlistId: string): void {
     // Storage unavailable — nothing to clear.
   }
 }
+
+/** Discard whichever persisted game the active pointer references (snapshot
+ *  + pointer). Used before an explicit fresh start so no residual state of a
+ *  previous game can leak into it — including a stale pointer at a DIFFERENT
+ *  playlist than the one being started. */
+export function clearActiveGameState(): void {
+  try {
+    const playlistId = localStorage.getItem(ACTIVE_POINTER_KEY);
+    if (playlistId !== null) {
+      localStorage.removeItem(gameKey(playlistId));
+    }
+    localStorage.removeItem(ACTIVE_POINTER_KEY);
+  } catch {
+    // Storage unavailable — nothing to clear.
+  }
+}

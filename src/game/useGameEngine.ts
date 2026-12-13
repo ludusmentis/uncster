@@ -261,6 +261,15 @@ export function useGameEngine(
     () => init(deck, config),
   );
 
+  // The module-level take-once cache exists only for the StrictMode
+  // double-invoke of THIS mount's initializer. Reset it on unmount so a
+  // later game in the same session drains the pending-config slot (or an
+  // injected config) fresh instead of silently reusing the previous
+  // game's config.
+  useEffect(() => () => {
+    lastTakenConfig = null;
+  }, []);
+
   const place = useCallback((dropIndex: number) => {
     dispatch({ type: 'place', dropIndex });
   }, []);

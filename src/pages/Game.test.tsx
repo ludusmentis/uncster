@@ -1028,3 +1028,112 @@ describe('buildDeck enrichment (S02-T1)', () => {
     expect(noImage.artist).toBe('Alpha');
   });
 });
+
+/* ---- Quick task: a fresh Start Game leaves NO residuals of previous games ---- */
+
+/** Seed a residual mid-game snapshot for RESUME_CONFIG via the real store
+ *  (Zeta mid-turn with songs dealt, active pointer at pl-resume). */
+function seedResidualSnapshot(): void {
+  let state = createTurnState(
+    RESUME_CONFIG.players.map((p) => ({ ...p, songs: [] })),
+    RESUME_DECK,
+    RESUME_CONFIG.songsToWin,
+  );
+  state = startTurn(state);
+  state = drawHidden(state);
+  state = drop(state, 0);
+  state = resolveTurn(state);
+  state = startTurn({ ...state, phase: 'start-card' });
+  state = drawHidden(state); // Zeta at awaiting-drop — clear mid-game residual
+  saveGameState(RESUME_CONFIG.playlistId, RESUME_CONFIG, state);
+}
+
+describe('fresh start discards previous-game residuals', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+    (globalThis as Record<string, unknown>).localStorage = undefined;
+  });
+
+  it('a pending Start Game clears the persisted mid-game snapshot and builds a brand-new game', async () => {
+    const storage = new MemoryLocalStorage();
+    (globalThis as Record<string, unknown>).localStorage = storage;
+    vi.resetModules();
+    seedResidualSnapshot();
+    expect(storage.getItem('harlequin.game.pl-resume')).not.toBeNull();
+    expect(storage.getItem('harlequin.game.active')).toBe('pl-resume');
+
+    // Explicit fresh start for the SAME playlist via the pending slot.
+    const setupStore = await import('../game/setupStore');
+    setupStore.setPendingGameConfig({ ...RESUME_CONFIG });
+    const { default: Game } = await import('./Game');
+    const root = TestRenderer.create(<Game deck={RESUME_DECK} />);
+    const json = JSON.stringify(root.toJSON());
+
+    // Brand-new game: first player's interstitial, NOT the resumed mid-turn.
+    expect(allText(root.toJSON())).toContain('Next Player: Orlo');
+    expect(json).not.toContain('Turn: Zeta');
+
+    // The persisted snapshot was replaced by the fresh state: no Zeta songs,
+    // no winners, phase next-player, first player at index 0.
+    const raw = storage.getItem('harlequin.game.pl-resume')!;
+    const snapshot = JSON.parse(raw) as {
+      state: {
+        phase: string;
+        currentIndex: number;
+        winners: string[];
+        players: { name: string; songs: unknown[] }[];
+      };
+    };
+    expect(snapshot.state.phase).toBe('next-player');
+    expect(snapshot.state.currentIndex).toBe(0);
+    expect(snapshot.state.winners).toEqual([]);
+    expect(snapshot.state.players.every((p) => p.songs.length === 0)).toBe(true);
+    root.unmount();
+  });
+
+  it('a pending Start Game clears a stale active pointer at a DIFFERENT playlist', async () => {
+    const storage = new MemoryLocalStorage();
+    (globalThis as Record<string, unknown>).localStorage = storage;
+    vi.resetModules();
+    seedResidualSnapshot(); // active pointer → pl-resume
+
+    // Start a fresh game for a DIFFERENT playlist.
+    const setupStore = await import('../game/setupStore');
+    setupStore.setPendingGameConfig(sampleConfig); // pl-1
+    const { default: Game } = await import('./Game');
+    const root = TestRenderer.create(<Game deck={deck} />);
+
+    // The old game's snapshot and the active pointer are gone.
+    expect(storage.getItem('harlequin.game.pl-resume')).toBeNull();
+    expect(storage.getItem('harlequin.game.active')).toBe('pl-1');
+    root.unmount();
+  });
+
+  it('a second game in the same session resolves its OWN pending config (module cache reset on unmount)', async () => {
+    const storage = new MemoryLocalStorage();
+    (globalThis as Record<string, unknown>).localStorage = storage;
+    vi.resetModules();
+    const setupStore = await import('../game/setupStore');
+    setupStore.setPendingGameConfig(sampleConfig); // pl-1
+    const { default: Game } = await import('./Game');
+
+    // First game: pl-1.
+    const first = TestRenderer.create(<Game deck={deck} />);
+    expect(JSON.stringify(first.toJSON())).toContain('Mock Playlist One');
+    first.unmount(); // unmount must reset the module-level resolve-once cache
+
+    // Second game, different playlist, SAME module instance (no resetModules).
+    const secondConfig: GameConfig = {
+      playlistId: 'pl-2',
+      playlistName: 'Second Playlist',
+      players: [{ id: 'q-1', name: 'Quinn' }],
+      songsToWin: 3,
+    };
+    setupStore.setPendingGameConfig(secondConfig);
+    const second = TestRenderer.create(<Game deck={deck} />);
+    expect(JSON.stringify(second.toJSON())).toContain('Second Playlist');
+    expect(JSON.stringify(second.toJSON())).not.toContain('Mock Playlist One');
+    second.unmount();
+  });
+});

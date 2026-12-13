@@ -22,7 +22,7 @@ import { useEffect, useState } from 'react';
 import { navigate } from '../routing';
 import { takePendingGameConfig } from '../game/setupStore';
 import type { GameConfig } from '../game/setupLogic';
-import { loadActiveGameState, resumeGame, clearGameState } from '../game/gameStateStore';
+import { clearGameState, clearActiveGameState, loadActiveGameState, resumeGame } from '../game/gameStateStore';
 import { createDeck, songKey, type DeckSong } from '../game/deck';
 import { fetchAllPlaylistTracks, releaseYear } from '../api/tracks';
 import { usePlayerOptional } from '../playback/PlayerProvider';
@@ -71,6 +71,14 @@ function resolveStart(): StartEntry {
   if (lastResolvedStart === null) {
     const pending = takePendingGameConfig();
     if (pending) {
+      // An explicit Start Game is a COMPLETELY fresh start: discard every
+      // residual of previous games first — the snapshot the active pointer
+      // references (whatever playlist it names) and any snapshot persisted
+      // for the starting playlist. Without this, useGameEngine's init would
+      // resume the old snapshot (old players/lists/winners/deck position)
+      // instead of building the new game.
+      clearActiveGameState();
+      clearGameState(pending.playlistId);
       lastResolvedStart = { value: { source: 'pending', config: pending } };
     } else {
       const snapshot = loadActiveGameState();
@@ -278,6 +286,13 @@ interface GameProps {
 }
 
 export default function Game({ deck }: GameProps = {}): JSX.Element {
+  // The module-level resolve-once cache exists only for the StrictMode
+  // double-invoke of THIS mount's initializer. Reset it on unmount so a
+  // later game in the same session resolves its OWN pending config instead
+  // of reusing the previous game's resolved start.
+  useEffect(() => () => {
+    lastResolvedStart = null;
+  }, []);
   const [entry] = useState<StartEntry>(() => resolveStart());
 
   if (entry.source === 'none') return <GameFallback />;
