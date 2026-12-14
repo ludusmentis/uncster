@@ -2,8 +2,13 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Uncster</title>
+    <!-- PWA wiring (M012/S01/T01): manifest + favicon + theme color. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <!-- Same icon doubles as favicon: one artifact covers dev, Docker, installed app. -->
+    <link rel="icon" href="/icon-192.png" />
+    <meta name="theme-color" content="#141414" />
   </head>
   <body>
     <div id="root"></div>

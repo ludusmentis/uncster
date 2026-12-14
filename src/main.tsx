@@ -10,3 +10,15 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     <App />
   </React.StrictMode>
 );
+
+// Register the minimal service worker (WebAPK installability) in production builds only.
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  navigator.serviceWorker
+    .register('/sw.js')
+    .then((registration) => {
+      console.debug('[sw] registered, scope:', registration.scope);
+    })
+    .catch((error) => {
+      console.warn('[sw] registration failed:', error);
+    });
+}
