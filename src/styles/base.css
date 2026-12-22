@@ -982,8 +982,8 @@ p {
   }
 
   .game-place-btn {
-    width: 3rem;
-    height: 3rem;
+    width: 4rem;
+    height: 2.25rem;
   }
 
   .track-cover,
@@ -994,17 +994,19 @@ p {
 }
 
 /* ---- Button-based hidden-song placement (M010 / S01-T01) ----
-   The ? box relocates itself within the list. The ? glyph aligns with the
-   year column of the song rows (same font/size/min-width as
-   .game-year-large); ▲/▼ sit next to it; ✓ is pushed to the very right
-   edge of the box. */
+   The ? box relocates itself within the list. Layout mirrors the song
+   rows' grid rhythm: the ? glyph sits in the same left column as the
+   years (identical horizontal padding + min-width/size as
+   .game-year-large), the ▲/▼ arrows are centered in the box, and ✓ is
+   pinned to the very right edge of the box. */
 
 .game-hidden-slot {
-  padding: var(--space-s);
+  padding: var(--space-s) var(--space-m);
 }
 
 .game-hidden-body {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
   align-items: center;
   gap: var(--space-m);
 }
@@ -1018,15 +1020,17 @@ p {
   text-align: left;
 }
 
+/* Center the arrow pair in the box's middle column. */
 .game-hidden-controls {
   display: flex;
   gap: var(--space-xs);
+  justify-self: center;
 }
 
 .game-place-btn {
-  /* Substantially larger move buttons (quick task 4): easy tap targets. */
-  width: 4rem;
-  height: 4rem;
+  /* Substantially wider move buttons (quick task 4): easy tap targets. */
+  width: 5.5rem;
+  height: 2.5rem;
   display: grid;
   place-items: center;
   padding: 0;
