@@ -976,6 +976,16 @@ p {
     min-width: 2.5ch;
   }
 
+  .game-hidden-glyph {
+    font-size: var(--font-heading-small);
+    min-width: 2.5ch;
+  }
+
+  .game-place-btn {
+    width: 3rem;
+    height: 3rem;
+  }
+
   .track-cover,
   .track-cover-placeholder {
     width: 40px;
@@ -984,7 +994,10 @@ p {
 }
 
 /* ---- Button-based hidden-song placement (M010 / S01-T01) ----
-   The ? box relocates itself within the list; ▲/▼/✓ sit on its right. */
+   The ? box relocates itself within the list. The ? glyph aligns with the
+   year column of the song rows (same font/size/min-width as
+   .game-year-large); ▲/▼ sit next to it; ✓ is pushed to the very right
+   edge of the box. */
 
 .game-hidden-slot {
   padding: var(--space-s);
@@ -993,8 +1006,16 @@ p {
 .game-hidden-body {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-m);
+}
+
+/* Align the ? with the large year column of the guessed-song rows. */
+.game-hidden-glyph {
+  font-family: var(--font-body-family);
+  font-size: var(--font-heading);
+  font-variant-numeric: tabular-nums;
+  min-width: 3.5ch;
+  text-align: left;
 }
 
 .game-hidden-controls {
@@ -1003,8 +1024,9 @@ p {
 }
 
 .game-place-btn {
-  width: 2.25rem;
-  height: 2.25rem;
+  /* Substantially larger move buttons (quick task 4): easy tap targets. */
+  width: 4rem;
+  height: 4rem;
   display: grid;
   place-items: center;
   padding: 0;
@@ -1012,7 +1034,7 @@ p {
   border-radius: var(--radius-small);
   background: rgba(0, 229, 255, 0.08);
   color: var(--text-primary);
-  font-size: var(--font-body);
+  font-size: var(--font-heading);
   cursor: pointer;
 }
 
@@ -1031,8 +1053,8 @@ p {
 }
 
 .game-place-btn--submit {
-  /* Clear gap from the ▼ move arrow (M011 / S02-T1). */
-  margin-left: var(--space-s);
+  /* Push the submit button to the very right edge of the box. */
+  margin-left: auto;
   border-color: var(--neon-green);
   color: var(--text-success);
   background: rgba(57, 255, 20, 0.08);

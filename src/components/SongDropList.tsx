@@ -96,15 +96,15 @@ export default function SongDropList({
           >
             ▼
           </button>
-          <button
-            type="button"
-            className="game-place-btn game-place-btn--submit"
-            aria-label={`Place hidden song at position ${candidateIndex}`}
-            onClick={() => onPlace(candidateIndex)}
-          >
-            ✓
-          </button>
         </span>
+        <button
+          type="button"
+          className="game-place-btn game-place-btn--submit"
+          aria-label={`Place hidden song at position ${candidateIndex}`}
+          onClick={() => onPlace(candidateIndex)}
+        >
+          ✓
+        </button>
       </div>
     </li>
   );
