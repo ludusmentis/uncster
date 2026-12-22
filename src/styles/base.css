@@ -1075,6 +1075,33 @@ p {
   box-shadow: 0 0 8px var(--neon-green);
 }
 
+/* Phone fold (quick task 4): the desktop row (5.5rem arrows + gaps) exceeds
+   ~310px of usable box width at 375px portrait, so scale the elements down.
+   Positions are unchanged: ? left, arrows centered, ✓ right. Declared AFTER
+   the base M010 rules so the overrides win the cascade. */
+@media (max-width: 480px) {
+  /* Phone rows fold to space-s horizontal padding (see the track-row fold),
+     so the slot must match — again minus its 1px border — for the ? to sit
+     on the same x-edge as the years. */
+  .game-hidden-slot {
+    padding: var(--space-xs) calc(var(--space-s) - 1px);
+  }
+
+  .game-hidden-body {
+    gap: var(--space-s);
+  }
+
+  .game-place-btn {
+    width: 3rem;
+    height: 2.5rem;
+    font-size: var(--font-body);
+  }
+
+  .game-place-btn--submit {
+    width: 2.75rem;
+  }
+}
+
 /* ---- Turn result overlays (M007 / S02-T04) ---- */
 
 .turn-result-backdrop {
