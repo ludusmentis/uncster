@@ -917,9 +917,10 @@ p {
   margin-bottom: var(--space-s);
 }
 
+/* Layout (display) is owned by the M010 rule below; this rule keeps only
+   the visual box. (The old display:grid + place-items:center here shrank
+   the body to content width and centered it, breaking edge alignment.) */
 .game-hidden-slot {
-  display: grid;
-  place-items: center;
   min-height: 56px;
   border: 1px dashed var(--neon-cyan);
   border-radius: 8px;
@@ -1000,12 +1001,12 @@ p {
    .game-year-large), the ▲/▼ arrows are centered in the box, and ✓ is
    pinned to the very right edge of the box. */
 
-/* display:block overrides the earlier .game-hidden-slot grid rule
-   (place-items:center would shrink the body to content width and center
-   it, breaking the left/right edge alignment). */
 .game-hidden-slot {
   display: block;
-  padding: var(--space-s) var(--space-m);
+  /* 1px under --space-m: the dashed border sits where the song rows have
+     none, so subtracting it puts the ? glyph and submit button on exactly
+     the same x-edges as the years and row content. */
+  padding: var(--space-s) calc(var(--space-m) - 1px);
 }
 
 .game-hidden-body {
